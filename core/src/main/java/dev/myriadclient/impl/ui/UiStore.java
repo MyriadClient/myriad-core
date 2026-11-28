@@ -300,6 +300,8 @@ final class UiStore {
 		wm.active = 1;
 		wm.groups.reset();
 		wm.groups.placeNewGroups(false);
+		// Myriad alone, no addons yet: the Addons window is where to find some, so it starts open.
+		if (Myriad.addons().stream().allMatch(a -> a.isCore())) wm.openPanel(CorePanels.ADDONS, new JsonObject(), 1, false);
 		if (wm.workspaces[1].isEmpty()) wm.openPanel(CorePanels.MODULES, new JsonObject(), 1, false);
 		for (WindowImpl w : wm.windows) w.opacity.snap(1);
 	}

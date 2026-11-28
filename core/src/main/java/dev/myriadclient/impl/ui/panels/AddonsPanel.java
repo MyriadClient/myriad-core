@@ -742,8 +742,6 @@ public final class AddonsPanel extends WidgetPanel {
 			if (UpdateManager.inMemory(id)) {
 				// Invite-only: there's no other source, and nothing in mods. Said here, where its file would be looked for.
 				fact(body, "Updates", new Label("Library only").tooltip("An invite-only addon comes from the Myriad Library alone, which checks each release first."));
-				fact(body, "Kept", new Label("sealed, loaded from memory").tooltip("Not a file in your mods folder: Myriad keeps it sealed for your account and loads it when the game starts, "
-					+ "while your invite stands. With no network it keeps loading for a week from the last time the game was online."));
 				return;
 			}
 			if (updates.pinnedToLibrary(id)) {
