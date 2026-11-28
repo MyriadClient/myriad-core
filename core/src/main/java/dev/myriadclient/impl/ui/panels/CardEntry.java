@@ -27,6 +27,8 @@ abstract class CardEntry extends Widget {
 	private final Animated on, open;
 	/** While the header's pills are drawn: how far left one may reach. */
 	private float badgeFloor = Float.NEGATIVE_INFINITY;
+	/** The badges drawn this frame that explain themselves on hover: x, y, width, height, and what they say. */
+	private final java.util.List<Object[]> badgeTips = new java.util.ArrayList<>();
 	private VBox body;
 	private Object bodyKey;
 
@@ -175,6 +177,7 @@ abstract class CardEntry extends Widget {
 		// The title comes first: pills only take what it leaves, the last asked for going first.
 		String title = title();
 		badgeFloor = tx + Math.min(c.textWidth(title), MIN_TITLE);
+		badgeTips.clear();
 		float right = drawBadges(c, rx - 6, y + rowH / 2);
 		badgeFloor = Float.NEGATIVE_INFINITY;
 		if (subtitle != null) {
@@ -203,6 +206,11 @@ abstract class CardEntry extends Widget {
 		}
 		if (hover) {
 			tooltip = tooltipText();
+			// A badge that explains itself says so when it's the one under the mouse.
+			for (Object[] b : badgeTips) {
+				float bx = (float) b[0], by = (float) b[1];
+				if (mx >= bx && mx <= bx + (float) b[2] && my >= by && my <= by + (float) b[3]) tooltip = (String) b[4];
+			}
 			if (tooltip != null) offerTooltip(mx, my);
 		}
 	}
@@ -212,6 +220,11 @@ abstract class CardEntry extends Widget {
 	 * pills take the colour as background; plain ones are a neutral outline.
 	 */
 	protected float badge(Canvas c, String text, float right, float cy, int color, boolean tinted) {
+		return badge(c, text, right, cy, color, tinted, null);
+	}
+
+	/** The same, saying {@code tip} when the mouse is over it. */
+	protected float badge(Canvas c, String text, float right, float cy, int color, boolean tinted, @org.jetbrains.annotations.Nullable String tip) {
 		float s = c.defaultFontSize() * 0.7f;
 		float tw = badgeWidth(c, text, tinted);
 		float th = c.textHeight(FontFamily.SANS, s) + 3;
@@ -226,6 +239,7 @@ abstract class CardEntry extends Widget {
 			c.outline(bx, by, tw, th, th / 2, 1, ColorUtil.withAlpha(color, 90));
 			c.text(FontFamily.SANS, s, text, bx + 4, by + 1.5f, color);
 		}
+		if (tip != null) badgeTips.add(new Object[] {bx, by, tw, th, tip});
 		return bx;
 	}
 

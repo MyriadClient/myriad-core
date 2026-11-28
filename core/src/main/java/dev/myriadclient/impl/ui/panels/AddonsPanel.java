@@ -111,6 +111,8 @@ public final class AddonsPanel extends WidgetPanel {
 
 		List<UpdateManager.LibraryAddon> library = libraryOnly();
 		content.add(new Heading("Myriad Library").hint(() -> library.isEmpty() ? "" : hint(library.stream().filter(this::matches).count(), library.size())));
+		content.add(new Label("Checked by Myriad before listing. Install what you trust.").dim().tooltip(trustTip(true) + "\n" + trustTip(false)
+			+ "\nNeither means safe: an addon runs with the game's full access, so install only what you trust."));
 		if (updates.libraryLoading() && library.isEmpty()) content.add(new Label("Reading the Library…").dim());
 		String problem = updates.libraryProblem();
 		if (problem != null) content.add(updates.libraryAddons().isEmpty() ? new Note("Can't show the Library: " + problem + ".").error()
@@ -129,10 +131,8 @@ public final class AddonsPanel extends WidgetPanel {
 		content.add(new Label(() -> "Nothing in the Library matches \"" + query.strip() + "\".").dim()
 			.visible(() -> !query.isBlank() && !library.isEmpty() && library.stream().noneMatch(this::matches)));
 
-		// The key to the badges and who's signed in sit at the window's foot, below both lists.
+		// Who's signed in sits at the window's foot, below both lists.
 		content.add(Spacer.fill());
-		content.add(new Label("Verified: built by Myriad from its public source. Reviewed: closed source, read by Myriad before each release. "
-			+ "Neither means safe: install only what you trust.").dim());
 		accountFooter(content);
 	}
 
@@ -142,6 +142,12 @@ public final class AddonsPanel extends WidgetPanel {
 	}
 
 	/** The Library's listings that aren't loaded addons here (installed ones are in the list above, with their badge). */
+	/** What a Verified or Reviewed badge means. */
+	private static String trustTip(boolean verified) {
+		return verified ? "Verified: Myriad built it from its public source and checked the release is exactly that build."
+			: "Reviewed: closed source; Myriad read each release before listing it.";
+	}
+
 	private List<UpdateManager.LibraryAddon> libraryOnly() {
 		Set<String> loaded = new HashSet<>();
 		for (Addon a : Myriad.addons()) loaded.add(a.id());
@@ -354,18 +360,17 @@ public final class AddonsPanel extends WidgetPanel {
 		@Override
 		protected float drawBadges(Canvas c, float right, float cy) {
 			if (a.installed()) right = badge(c, " Installed", right, cy, theme().green.argb(), false) - 4;
-			if (a.invite()) right = badge(c, a.granted() ? " Invited" : " Invite only", right, cy, theme().accent.argb(), !a.granted()) - 4;
-			right = badge(c, a.verified() ? " Verified" : " Reviewed", right, cy, a.verified() ? theme().green.argb() : theme().accent.argb(), true) - 4;
+			if (a.invite()) right = badge(c, a.granted() ? " Invited" : " Invite only", right, cy, theme().accent.argb(), !a.granted(),
+				a.granted() ? "You have access: it installs and updates with your sign-in." : "Only players its developer invites can install it, with a code they give them.") - 4;
+			right = badge(c, a.verified() ? " Verified" : " Reviewed", right, cy, a.verified() ? theme().green.argb() : theme().accent.argb(), true, trustTip(a.verified())) - 4;
 			if (a.version() != null) right = badge(c, a.version(), right, cy, theme().textDim.argb(), false) - 4;
 			return right;
 		}
 
 		@Override
 		protected String tooltipText() {
-			// Open, the card shows its description itself.
-			return (a.description().isEmpty() || isExpanded() ? "" : a.description() + "\n") + (a.verified()
-				? "Verified: Myriad built it from its public source and checked the release is exactly that build."
-				: "Reviewed: closed source; Myriad read each release before listing it.");
+			// Open, the card shows its description itself; what its badges mean, they say themselves.
+			return a.description().isEmpty() || isExpanded() ? null : a.description();
 		}
 
 		@Override
@@ -606,7 +611,7 @@ public final class AddonsPanel extends WidgetPanel {
 			if (updates.autoUpdates(addon.id())) right = badge(c, "Auto", right, cy, theme().textDim.argb(), false) - 4;
 			LinkInstall.Library vouched = updates.vouched(addon);
 			if (vouched != null) right = badge(c, vouched == LinkInstall.Library.VERIFIED ? " Verified" : " Reviewed", right, cy,
-				vouched == LinkInstall.Library.VERIFIED ? theme().green.argb() : theme().accent.argb(), false) - 4;
+				vouched == LinkInstall.Library.VERIFIED ? theme().green.argb() : theme().accent.argb(), false, trustTip(vouched == LinkInstall.Library.VERIFIED)) - 4;
 			right = badge(c, addon.version(), right, cy, theme().textDim.argb(), false) - 4;
 			return right;
 		}
