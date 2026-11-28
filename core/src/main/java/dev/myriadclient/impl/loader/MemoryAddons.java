@@ -168,15 +168,18 @@ public final class MemoryAddons {
 	public static Opened unseal(Path gameDir, String id, String version, @Nullable String token, long now, List<DevKey> roots, @Nullable Renewer renewer) throws Refusal {
 		Lease lease = kept(gameDir, id, version);
 		String note = PrivateStore.note(gameDir, id);
-		if (lease == null && note != null) throw new Refusal(note);
+		// A refusal remembered from last time is asked about again (access may be back), and said again if it can't be.
+		boolean remembered = lease == null && note != null;
+		if (remembered && (token == null || renewer == null)) throw new Refusal(note);
 		if (token == null) throw new Refusal("sign in with Minecraft again to use it (in the Addons window)");
 		Lease.Check check = lease == null ? Lease.Check.EXPIRED : lease.check(now, roots);
 		if (check == Lease.Check.CLOCK) throw new Refusal(CLOCK_BEFORE_LEASE);
 		boolean behind = check == Lease.Check.GOOD && now < PrivateStore.seen(gameDir, id) - SEEN_SLACK;
 		boolean usable = check == Lease.Check.GOOD && !behind;
-		String why = lease == null ? "its lease is missing"
+		String why = remembered ? note
+			: (lease == null ? "its lease is missing"
 			: behind ? "this computer's clock is behind the last time it loaded; set the clock, or"
-			: check == Lease.Check.EXPIRED ? "its lease ran out" : "its lease isn't one Myriad's Library made";
+			: check == Lease.Check.EXPIRED ? "its lease ran out" : "its lease isn't one Myriad's Library made") + ": go online and restart the game";
 		Lease fresh = ask(gameDir, id, version, token, now, roots, renewer, usable, why);
 		boolean renewed = fresh != null;
 		if (renewed) lease = fresh;
@@ -186,7 +189,7 @@ public final class MemoryAddons {
 		} catch (GeneralSecurityException | RuntimeException e) {
 			// A lease from another sign-in (the player signed in again since): this session needs its own.
 			if (renewed) throw new Refusal("its lease doesn't open with your sign-in; sign in with Minecraft again");
-			lease = ask(gameDir, id, version, token, now, roots, renewer, false, "its lease is from an earlier sign-in");
+			lease = ask(gameDir, id, version, token, now, roots, renewer, false, "its lease is from an earlier sign-in: go online and restart the game");
 			try {
 				key = lease.contentKey(token);
 			} catch (GeneralSecurityException | RuntimeException e2) {
@@ -214,7 +217,7 @@ public final class MemoryAddons {
 
 	/**
 	 * A new lease from the API, checked and kept. Null, when {@code usable} (the kept lease may be used), if the API
-	 * can't be reached or gives no clear answer; refused whatever {@code usable} says when the API says the player has
+	 * can't be reached or gives no clear answer ({@code why}, the whole reason, otherwise); refused whatever {@code usable} says when the API says the player has
 	 * no access (the kept lease is dropped) or the release is withdrawn.
 	 */
 	private static @Nullable Lease ask(Path gameDir, String id, String version, String token, long now, List<DevKey> roots, @Nullable Renewer renewer, boolean usable, String why) throws Refusal {
@@ -237,7 +240,7 @@ public final class MemoryAddons {
 			throw new Refusal(said);
 		} catch (IOException e) {
 			if (usable) return null;
-			throw new Refusal(why + ": go online and restart the game");
+			throw new Refusal(why);
 		}
 		Lease.Check check = lease.id().equals(id) && lease.version().equals(version) ? lease.check(now, roots) : Lease.Check.UNTRUSTED;
 		if (check == Lease.Check.CLOCK) throw new Refusal(CLOCK_BEFORE_LEASE);

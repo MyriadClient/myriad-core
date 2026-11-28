@@ -89,6 +89,17 @@ class MemoryAddonsTest {
 		assertTrue(refused(NOW + DAY, TOKEN, OFFLINE).contains("access to it was taken away"), "nor offline after that");
 	}
 
+	/** Access given back: the next start online asks again despite the remembered refusal, and loads. One restart. */
+	@Test
+	void restoredAccessLoadsAtTheNextOnlineStart() throws Exception {
+		assertTrue(refused(NOW + DAY, TOKEN, says(403)).contains("access to it was taken away"));
+		assertTrue(refused(NOW + DAY, TOKEN, null).contains("access to it was taken away"), "offline, the reason stays");
+		AtomicInteger asked = new AtomicInteger();
+		assertArrayEquals(JAR, open(NOW + 2 * DAY, TOKEN, granted(NOW + 2 * DAY, asked)));
+		assertEquals(1, asked.get());
+		assertNull(PrivateStore.note(game, ID), "and the remembered refusal is gone");
+	}
+
 	/** A release withdrawn by the Library doesn't load, even with a lease in date. */
 	@Test
 	void aWithdrawnReleaseStopsAtTheNextOnlineStart() {
