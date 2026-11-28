@@ -164,8 +164,17 @@ public final class LibraryAccount {
 		});
 	}
 
+	/** What a redeemed code let the player into: the addon's id and name. */
+	public record Redeemed(String listing, String name) {
+	}
+
 	/** Redeems an invite code; answers the addon's name. */
 	public CompletableFuture<String> redeem(String code) {
+		return redeemed(code).thenApply(Redeemed::name);
+	}
+
+	/** Redeems an invite code; answers which addon it let the player into. */
+	public CompletableFuture<Redeemed> redeemed(String code) {
 		String token = token();
 		if (token == null) return CompletableFuture.failedFuture(new IOException("sign in with Minecraft first"));
 		String canonical = canonical(code);
@@ -174,8 +183,10 @@ public final class LibraryAccount {
 		JsonObject body = new JsonObject();
 		body.addProperty("code", canonical);
 		return call("POST", "/v1/library/redeem", body.toString(), token).thenCompose(o -> refresh().thenApply(v -> {
+			String listing = string(o, "listing");
+			if (!ID.matcher(listing).matches()) throw new CompletionException(new IOException("Myriad's API answered oddly"));
 			String name = o.get("name") instanceof JsonElement n && n.isJsonPrimitive() ? LibraryIndex.clean(n.getAsString(), 64) : "";
-			return name.isEmpty() ? string(o, "listing") : name;
+			return new Redeemed(listing, name.isEmpty() ? listing : name);
 		}));
 	}
 
@@ -204,6 +215,11 @@ public final class LibraryAccount {
 	// ---- codes: the same rules as the developer's tool (the Gradle plugin's Invites) --------------------------------
 
 	private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+	/** Whether {@code typed} is an invite code (in any of the ways it can be written), rather than, say, a link. */
+	public static boolean isCode(String typed) {
+		return canonical(typed) != null;
+	}
 
 	static @Nullable String canonical(String typed) {
 		if (typed == null || typed.length() > 64) return null;

@@ -20,7 +20,8 @@ import java.util.concurrent.CompletableFuture;
  * This game's view of the Myriad Library: the last index that checked out (kept in {@code myriad/updates}, so Browse and
  * Library updates work offline until it expires), what's remembered so no later index can take it backwards
  * ({@link LibraryState}), and which addons are pinned to the Library. The index is fetched only when Browse opens or
- * updates are checked, as one file: what's searched for never leaves the game.
+ * updates are checked, as one file: what's searched for never leaves the game. Signed in, the player's private index
+ * (the unlisted invite-only addons a code let them into) is read beside it and merged in; it's kept only in memory.
  */
 final class LibraryClient {
 	private static final Logger LOG = LoggerFactory.getLogger("Myriad/Library");
@@ -28,6 +29,11 @@ final class LibraryClient {
 	private LibraryState state;
 	private LibraryIndex.@Nullable Index index;
 	private @Nullable String problem;
+	/** The session to read the private index with (null: signed out). */
+	private volatile java.util.function.Supplier<@Nullable String> session = () -> null;
+	/** The player's unlisted addons, from their private index, and when that stops counting. */
+	private List<LibraryIndex.Entry> unlisted = List.of();
+	private long unlistedIssued, unlistedExpires;
 	private @Nullable CompletableFuture<LibraryIndex.Index> loading;
 
 	LibraryClient(Path dir) {
@@ -48,8 +54,67 @@ final class LibraryClient {
 		return RootKeys.trusted();
 	}
 
+	/** Reads the private index with {@code token}'s session from now on. */
+	void session(java.util.function.Supplier<@Nullable String> token) {
+		this.session = token;
+	}
+
+	/** The index, with the player's unlisted addons merged in while their private index counts. */
 	synchronized LibraryIndex.@Nullable Index index() {
-		return index;
+		// Signed out: the unlisted addons are gone at once, not at the next read.
+		if (unlisted.isEmpty() || now() >= unlistedExpires || session.get() == null) return index;
+		List<LibraryIndex.Entry> all = new ArrayList<>(index == null ? List.of() : index.entries());
+		java.util.Set<String> listed = new java.util.HashSet<>();
+		for (LibraryIndex.Entry e : all) listed.add(e.listing().id());
+		for (LibraryIndex.Entry e : unlisted) if (listed.add(e.listing().id())) all.add(e);
+		return index == null ? new LibraryIndex.Index(unlistedIssued, unlistedExpires, List.copyOf(all)) : new LibraryIndex.Index(index.issued(), index.expires(), List.copyOf(all));
+	}
+
+	/** Whether {@code id} is one of the player's unlisted addons (its icon and details come with the session too). */
+	synchronized boolean unlisted(String id) {
+		if (session.get() == null) return false;
+		for (LibraryIndex.Entry e : unlisted) if (e.listing().id().equals(id)) return true;
+		return false;
+	}
+
+	/** Forgets the private index (signed out). */
+	synchronized void forgetUnlisted() {
+		unlisted = List.of();
+	}
+
+	/**
+	 * Reads the player's private index, when signed in: the unlisted addons a code let them into. Any failure keeps what
+	 * was there (or nothing); the public index never depends on it.
+	 */
+	private CompletableFuture<Void> refreshUnlisted() {
+		String token = session.get();
+		if (token == null) {
+			forgetUnlisted();
+			return CompletableFuture.completedFuture(null);
+		}
+		URI uri = URI.create(MyriadApi.API + "/v1/library/private/index.json");
+		if (Fetch.refused(uri) != null) return CompletableFuture.completedFuture(null);
+		return Fetch.bytes(uri, LibraryIndex.MAX_INDEX, token, "application/json").thenAccept(bytes -> {
+			LibraryState seen;
+			synchronized (this) {
+				seen = state.copy();
+			}
+			try {
+				LibraryIndex.Index mine = LibraryIndex.verifyPrivate(new String(bytes, StandardCharsets.UTF_8), seen, now(), roots());
+				// Only invite-only addons: a private index can't slip anything else in under the session.
+				List<LibraryIndex.Entry> kept = mine.entries().stream().filter(LibraryIndex.Entry::invite).toList();
+				synchronized (this) {
+					unlisted = kept;
+					unlistedIssued = mine.issued();
+					unlistedExpires = mine.expires();
+				}
+			} catch (IOException e) {
+				LOG.warn("The private Library index was refused: {}", e.getMessage());
+			}
+		}).exceptionally(err -> {
+			LOG.info("Couldn't read the private Library index now: {}", UpdateManager.reasonOf(err));
+			return null;
+		});
 	}
 
 	/** Why the last refresh failed, or null. */
@@ -107,7 +172,10 @@ final class LibraryClient {
 				if (index != null) return index;
 			}
 			throw err instanceof java.util.concurrent.CompletionException c ? c : new java.util.concurrent.CompletionException(err);
-		});
+		}).thenCompose(i -> refreshUnlisted().thenApply(v -> index())).exceptionallyCompose(err -> refreshUnlisted().thenCompose(v -> {
+			LibraryIndex.Index merged = index();
+			return merged != null ? CompletableFuture.completedFuture(merged) : CompletableFuture.failedFuture(err);
+		}));
 		return loading;
 	}
 

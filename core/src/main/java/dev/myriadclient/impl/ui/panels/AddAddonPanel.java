@@ -16,12 +16,15 @@ import dev.myriadclient.api.ui.widget.VBox;
 import dev.myriadclient.api.util.Async;
 import dev.myriadclient.impl.MyriadImpl;
 import dev.myriadclient.impl.ui.WindowManager;
+import dev.myriadclient.impl.update.LibraryAccount;
 import dev.myriadclient.impl.update.LinkInstall;
 import dev.myriadclient.impl.update.UpdateManager;
 
 /**
- * Adding an addon from a link, as a small floating card: a GitHub repo or an addon's feed is looked up (downloaded and
- * checked, nothing written), shown with who signed it, and installed only when the player says so.
+ * Adding an addon from a link or a code, as a small floating card: a GitHub repo or an addon's feed is looked up
+ * (downloaded and checked, nothing written), shown with who signed it, and installed only when the player says so. An
+ * invite code from an addon's developer does the rest itself: signs the player in with Minecraft if needed, redeems it
+ * and looks the addon up in the Library (unlisted ones included).
  */
 public final class AddAddonPanel extends WidgetPanel {
 	private final UpdateManager updates = MyriadImpl.get().updates();
@@ -65,20 +68,28 @@ public final class AddAddonPanel extends WidgetPanel {
 
 	@Override
 	public Rect preferredSize(Canvas c) {
-		return new Rect(0, 0, 300, offer == null ? 132 : 220);
+		return new Rect(0, 0, 300, offer == null ? 132 : 244);
 	}
 
 	@Override
 	protected void build(VBox content) {
-		content.add(new Label("A GitHub repo or an addon's feed. It's downloaded and checked first; nothing is installed until you say so.").dim());
-		linkField = new TextField(() -> link).onChange(s -> link = s).onSubmit(s -> lookUp()).placeholder("github.com/owner/repo, or https://…/feed.json");
+		content.add(new Label("A GitHub repo, an addon's feed, or an invite code from its developer. It's checked first; nothing is installed until you say so.").dim());
+		linkField = new TextField(() -> link).onChange(s -> {
+			boolean was = isCode();
+			link = s;
+			if (was != isCode()) rebuild();
+		}).onSubmit(s -> lookUp()).placeholder("github.com/owner/repo, a feed, or a myr-… code");
 		content.add(linkField);
-		content.add(new TextField(() -> token).onChange(s -> token = s).masked().placeholder("Access token, for a private repo or feed (optional)"));
+		if (isCode()) {
+			if (!updates.account().signedIn()) content.add(new Note("You'll be signed in with your Minecraft account, so the addon is yours alone."));
+		} else {
+			content.add(new TextField(() -> token).onChange(s -> token = s).masked().placeholder("Access token, for a private repo or feed (optional)"));
+		}
 		if (problem != null) content.add(new Note("Can't install it: " + problem + ".").error());
 		LinkInstall.Offer o = offer;
 		if (o == null) {
 			HBox buttons = new HBox(4);
-			buttons.add(new Button(() -> looking ? "Looking…" : "Look up", this::lookUp).accent());
+			buttons.add(new Button(() -> looking ? (isCode() ? "Redeeming…" : "Looking…") : isCode() ? "Redeem" : "Look up", this::lookUp).accent());
 			buttons.add(new Button("Cancel", this::close).quiet());
 			content.add(Spacer.fill());
 			content.add(buttons);
@@ -114,12 +125,19 @@ public final class AddAddonPanel extends WidgetPanel {
 		offer = null;
 		problem = null;
 		rebuild();
-		updates.lookUp(link, token).whenComplete((o, err) -> Async.onRenderThread(() -> {
+		boolean code = isCode();
+		(code ? updates.lookUpCode(link) : updates.lookUp(link, token)).whenComplete((o, err) -> Async.onRenderThread(() -> {
 			looking = false;
 			if (err != null) problem = UpdateManager.reasonOf(err);
 			else offer = o;
 			rebuild();
+			// A code may have signed the player in and brought an unlisted addon into their Library: the list shows it.
+			if (code) refreshAddonsWindow();
 		}));
+	}
+
+	private boolean isCode() {
+		return LibraryAccount.isCode(link);
 	}
 
 	private void install(LinkInstall.Offer o) {
@@ -132,7 +150,15 @@ public final class AddAddonPanel extends WidgetPanel {
 			return;
 		}
 		Myriad.notifications().toast("Installed", o.name() + " " + o.version() + " loads when you restart the game").level(Notifications.Level.SUCCESS).show();
+		refreshAddonsWindow();
 		close();
+	}
+
+	/** Rebuilds the Addons window, if it's open, so it shows what this card just changed. */
+	private static void refreshAddonsWindow() {
+		((WindowManager) Myriad.ui()).find(CorePanels.ADDONS, new JsonObject()).ifPresent(w -> {
+			if (w instanceof dev.myriadclient.impl.ui.WindowImpl wi && wi.panel() instanceof WidgetPanel p) p.rebuild();
+		});
 	}
 
 	private void close() {

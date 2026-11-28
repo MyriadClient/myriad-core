@@ -400,4 +400,56 @@ class LibraryIndexTest {
 		assertEquals("myriad-library-revocations:1\nseq=3\nkey=" + k.text() + "\n",
 			new String(new LibraryStatements.Revocations(3, List.of(k)).bytes()));
 	}
+
+	private static final String PLAYER = "0123456789abcdef0123456789abcdef";
+
+	private static LibraryFixture unlisted() {
+		LibraryFixture f = one();
+		f.uuid = PLAYER;
+		return f;
+	}
+
+	/** The private index's statement, byte for byte as Myriad's API signs it (its statements test pins the same text). */
+	@Test
+	void privateStatementMatchesTheApi() {
+		assertEquals("myriad-library-private-index:1\nuuid=0123456789abcdef0123456789abcdef\nissued=1800000000\nexpires=1800086400\nbody-sha256=" + "b".repeat(64) + "\n",
+			new String(new LibraryStatements.PrivateSnapshot(PLAYER, 1800000000L, 1800086400L, "b".repeat(64)).bytes(), java.nio.charset.StandardCharsets.US_ASCII));
+	}
+
+	/** A player's private index (their unlisted addons) checks out like the public one, and moves no state on. */
+	@Test
+	void acceptsAPlayersPrivateIndex() throws IOException {
+		LibraryState seen = new LibraryState();
+		LibraryIndex.Index i = LibraryIndex.verifyPrivate(unlisted().privateText(PLAYER), seen, NOW, List.of(ROOT.pub()));
+		assertNotNull(i.entry("good"));
+		assertEquals(0, seen.issued, "the public index's dates are its own");
+	}
+
+	/** A private index can't pass for the public index, nor the public one for a private one. */
+	@Test
+	void aPrivateIndexIsNeverThePublicOne() {
+		assertTrue(assertThrows(IOException.class, () -> LibraryIndex.verify(unlisted().privateText(PLAYER), new LibraryState(), NOW, List.of(ROOT.pub()))).getMessage().contains("isn't signed"));
+		assertThrows(IOException.class, () -> LibraryIndex.verifyPrivate(one().text(), new LibraryState(), NOW, List.of(ROOT.pub())), "the public index names no player");
+		LibraryFixture asPublic = unlisted();
+		assertThrows(IOException.class, () -> LibraryIndex.verifyPrivate(asPublic.text(), new LibraryState(), NOW, List.of(ROOT.pub())), "signed as the public index");
+	}
+
+	/** Signed for one player and claiming another, or signed by a key that isn't an index key: refused. */
+	@Test
+	void aPrivateIndexMustBeSignedForItsPlayerByAnIndexKey() {
+		assertTrue(assertThrows(IOException.class, () -> LibraryIndex.verifyPrivate(unlisted().privateText("fedcba9876543210fedcba9876543210"), new LibraryState(), NOW, List.of(ROOT.pub())))
+			.getMessage().contains("isn't signed"));
+		LibraryFixture f = unlisted();
+		f.snapshotSigner = VERSION;
+		assertThrows(IOException.class, () -> LibraryIndex.verifyPrivate(f.privateText(PLAYER), new LibraryState(), NOW, List.of(ROOT.pub())));
+	}
+
+	/** An old private index (say, from before a revoke) stops counting when it runs out. */
+	@Test
+	void anExpiredPrivateIndexIsRefused() {
+		LibraryFixture f = unlisted();
+		f.issued = NOW - 3 * 86400;
+		f.expires = NOW - 1;
+		assertTrue(assertThrows(IOException.class, () -> LibraryIndex.verifyPrivate(f.privateText(PLAYER), new LibraryState(), NOW, List.of(ROOT.pub()))).getMessage().contains("run out"));
+	}
 }

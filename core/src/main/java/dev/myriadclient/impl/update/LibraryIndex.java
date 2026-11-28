@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.myriadclient.impl.update.LibraryStatements.KeyCert;
 import dev.myriadclient.impl.update.LibraryStatements.Listing;
+import dev.myriadclient.impl.update.LibraryStatements.PrivateSnapshot;
 import dev.myriadclient.impl.update.LibraryStatements.Revocations;
 import dev.myriadclient.impl.update.LibraryStatements.Role;
 import dev.myriadclient.impl.update.LibraryStatements.Snapshot;
@@ -144,6 +145,21 @@ final class LibraryIndex {
 	 * (seconds since the epoch). Throws, with the reason, when it can't be trusted at all.
 	 */
 	static Verified verify(String text, LibraryState seen, long now, List<DevKey> roots) throws IOException {
+		return verify(text, seen, now, roots, false);
+	}
+
+	/**
+	 * Checks a player's private index (their unlisted invite-only addons) as {@link #verify} checks the public one, but
+	 * against its own statement, which names the player. It moves no state on (the public index's dates are its own), and
+	 * counts only until it expires.
+	 */
+	static Index verifyPrivate(String text, LibraryState seen, long now, List<DevKey> roots) throws IOException {
+		Index i = verify(text, seen, now, roots, true).index();
+		if (now >= i.expires()) throw new IOException("the private Library index has run out");
+		return i;
+	}
+
+	private static Verified verify(String text, LibraryState seen, long now, List<DevKey> roots, boolean isPrivate) throws IOException {
 		if (text.length() > MAX_INDEX) throw new IOException("the Library index is too big");
 		JsonObject wrapper = object(parse(text), "the Library index");
 		long format = number(wrapper, "format", "the Library index");
@@ -158,22 +174,26 @@ final class LibraryIndex {
 		Map<Role, List<DevKey>> keys = certs(b, state, now, roots);
 
 		long issued = number(b, "issued", "the Library index"), expires = number(b, "expires", "the Library index");
-		Snapshot snapshot;
+		String bodySha = sha256(body.getBytes(StandardCharsets.UTF_8));
+		byte[] statement;
 		try {
-			snapshot = new Snapshot(issued, expires, sha256(body.getBytes(StandardCharsets.UTF_8)));
+			statement = isPrivate ? new PrivateSnapshot(string(b, "uuid", "the private Library index", 32), issued, expires, bodySha).bytes()
+				: new Snapshot(issued, expires, bodySha).bytes();
 		} catch (IllegalArgumentException e) {
 			throw new IOException("the Library index has odd times");
 		}
-		if (SignatureCheck.signerByLabel(snapshot.bytes(), snapshotSigs, keys.get(Role.INDEX)) == null) {
+		if (SignatureCheck.signerByLabel(statement, snapshotSigs, keys.get(Role.INDEX)) == null) {
 			throw new IOException("the Library index isn't signed by a current Myriad index key");
 		}
 		if (issued > now + FUTURE_SLACK) throw new IOException("the Library index is dated in the future; check this computer's clock");
-		if (issued < state.issued) throw new IOException("the Library index is older than one already seen");
-		if (issued == state.issued && !snapshot.bodySha256().equals(state.bodySha256)) {
-			throw new IOException("the Library index changed without a new date");
+		if (!isPrivate) {
+			if (issued < state.issued) throw new IOException("the Library index is older than one already seen");
+			if (issued == state.issued && !bodySha.equals(state.bodySha256)) {
+				throw new IOException("the Library index changed without a new date");
+			}
+			state.issued = issued;
+			state.bodySha256 = bodySha;
 		}
-		state.issued = issued;
-		state.bodySha256 = snapshot.bodySha256();
 
 		List<Entry> entries = new ArrayList<>();
 		JsonArray addons = array(b, "addons", "the Library index", MAX_ADDONS);

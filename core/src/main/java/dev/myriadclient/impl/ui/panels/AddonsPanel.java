@@ -98,7 +98,7 @@ public final class AddonsPanel extends WidgetPanel {
 		}
 		HBox top = new HBox(4);
 		top.addWeighted(new TextField(() -> query).onChange(q -> query = q).placeholder("Search addons and modules").search(), 1);
-		top.addFixed(new Button("\uf0c1 Add from link", () -> AddAddonPanel.open(here())).quiet().tooltip("Install an addon from a GitHub repo or its feed"), 84);
+		top.addFixed(new Button("\uf0c1 Add from link or code", () -> AddAddonPanel.open(here())).quiet().tooltip("Install an addon from a GitHub repo, its feed, or an invite code its developer gave you"), 124);
 		content.add(top);
 
 		List<Addon> installed = Myriad.addons();

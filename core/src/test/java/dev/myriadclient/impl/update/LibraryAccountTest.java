@@ -29,6 +29,10 @@ class LibraryAccountTest {
 		assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ2", LibraryAccount.canonical("myr-abcde fghij-KLMNO-pqrst-uvwxy-z2"));
 		assertNull(LibraryAccount.canonical("myr-ABC"));
 		assertNull(LibraryAccount.canonical("myr-ABCDEFGHIJKLMNOPQRSTUVWXY01"), "0 and 1 aren't base32");
+		// The Add dialog tells a code from a link by this alone.
+		assertTrue(LibraryAccount.isCode("  myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2 "));
+		assertFalse(LibraryAccount.isCode("github.com/someone/addon"));
+		assertFalse(LibraryAccount.isCode("https://example.com/feed.json"));
 	}
 
 	@Test

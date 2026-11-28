@@ -180,6 +180,25 @@ final class LibraryStatements {
 		}
 	}
 
+	/**
+	 * One player's private index (their unlisted invite-only addons): signed with an index key like the public one, but over
+	 * a statement of its own that names the player, so it can never pass for the public index or another player's.
+	 */
+	record PrivateSnapshot(String uuid, long issued, long expires, String bodySha256) {
+		static final String HEADER = "myriad-library-private-index:1";
+		private static final Pattern UUID = Pattern.compile("[0-9a-f]{32}");
+
+		PrivateSnapshot {
+			if (!UUID.matcher(uuid).matches()) throw new IllegalArgumentException("not a player's UUID");
+			if (issued <= 0 || expires <= issued) throw new IllegalArgumentException("not a time span");
+			if (!SHA256.matcher(bodySha256).matches()) throw new IllegalArgumentException("not a SHA-256");
+		}
+
+		byte[] bytes() {
+			return ascii(HEADER + "\nuuid=" + uuid + "\nissued=" + issued + "\nexpires=" + expires + "\nbody-sha256=" + bodySha256 + "\n");
+		}
+	}
+
 	private static List<DevKey> sortedKeys(List<DevKey> keys, int min, int max) {
 		List<DevKey> k = new ArrayList<>();
 		for (DevKey key : keys) if (!k.contains(key)) k.add(key);

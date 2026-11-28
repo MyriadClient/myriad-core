@@ -146,8 +146,12 @@ final class LibraryFixture {
 		addon.getAsJsonArray("yanks").add(y);
 	}
 
+	/** The player a private index is for (null: the public index). */
+	String uuid;
+
 	String body() {
 		JsonObject b = new JsonObject();
+		if (uuid != null) b.addProperty("uuid", uuid);
 		b.addProperty("issued", issued);
 		b.addProperty("expires", expires);
 		JsonArray c = new JsonArray();
@@ -170,6 +174,17 @@ final class LibraryFixture {
 	String text() {
 		String body = body();
 		Snapshot s = new Snapshot(issued, expires, LibraryIndex.sha256(body.getBytes(StandardCharsets.UTF_8)));
+		JsonObject w = new JsonObject();
+		w.addProperty("format", 1);
+		w.addProperty("body", body);
+		w.add("signatures", sigs(snapshotSigner, s.bytes()));
+		return w.toString();
+	}
+
+	/** A player's private index, as the API serves it: signed over the statement naming {@code signedFor}. */
+	String privateText(String signedFor) {
+		String body = body();
+		LibraryStatements.PrivateSnapshot s = new LibraryStatements.PrivateSnapshot(signedFor, issued, expires, LibraryIndex.sha256(body.getBytes(StandardCharsets.UTF_8)));
 		JsonObject w = new JsonObject();
 		w.addProperty("format", 1);
 		w.addProperty("body", body);

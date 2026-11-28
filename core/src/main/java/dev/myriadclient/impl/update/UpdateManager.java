@@ -99,6 +99,7 @@ public final class UpdateManager {
 		this.library = new LibraryClient(root.resolve("updates"));
 		this.auto = new AutoUpdates(root.resolve("updates"));
 		this.account = new LibraryAccount(root);
+		library.session(account::token);
 		this.privates = new PrivateAddons(account, library, installer, new PrivateAddons.Host() {
 			@Override
 			public void toast(String title, String message, Notifications.Level level) {
@@ -590,6 +591,19 @@ public final class UpdateManager {
 		LibraryIndex.Entry entry = index == null ? null : index.entry(id);
 		String token = entry != null && entry.invite() && account.grants().contains(id) ? account.token() : null;
 		if (sha256 == null && token == null) return null;
+		// An unlisted addon has no public details: the private ones, checked against the private index's hash, are it.
+		if (sha256 != null && token != null && library.unlisted(id)) {
+			CompletableFuture<LibraryDetails> f = details.computeIfAbsent(sha256 + "+unlisted", k -> detailsFrom("/v1/library/private/" + id + "/details.json", id, sha256, token));
+			if (f.isDone()) {
+				if (!f.isCompletedExceptionally()) return f.join();
+				details.remove(sha256 + "+unlisted", f);
+				return null;
+			}
+			f.whenComplete((d, e) -> {
+				if (e == null) Async.onRenderThread(onLoaded);
+			});
+			return null;
+		}
 		String key = (sha256 == null ? id : sha256) + (token == null ? "" : "+granted");
 		CompletableFuture<LibraryDetails> f = details.computeIfAbsent(key, k -> {
 			CompletableFuture<LibraryDetails> checked = sha256 == null ? CompletableFuture.completedFuture(null) : detailsFrom("/v1/library/addons/" + id + "/details.json", id, sha256, null);
@@ -648,7 +662,10 @@ public final class UpdateManager {
 	/** A Library listing's icon: fetched from Myriad's API and used only if it hashes to {@code sha256}, the index's. */
 	public CompletableFuture<byte[]> libraryIcon(String id, @Nullable String sha256) {
 		if (sha256 == null || !Names.isId(id)) return CompletableFuture.failedFuture(new IOException("no icon"));
-		return Fetch.bytes(URI.create(dev.myriadclient.impl.MyriadApi.API + "/v1/library/addons/" + id + "/icon.png"), 64 * 1024, null, "image/png")
+		// An unlisted addon has no public icon: the player's session fetches it.
+		boolean unlisted = library.unlisted(id);
+		return Fetch.bytes(URI.create(dev.myriadclient.impl.MyriadApi.API + (unlisted ? "/v1/library/private/" : "/v1/library/addons/") + id + "/icon.png"), 64 * 1024,
+				unlisted ? account.token() : null, "image/png")
 			.thenApply(png -> {
 				if (!LibraryIndex.sha256(png).equals(sha256)) throw new CompletionException(new IOException("the icon isn't the one the Library lists"));
 				return png;
@@ -697,6 +714,27 @@ public final class UpdateManager {
 	}
 
 	/** Looks up {@code id}'s newest release for this Minecraft in the Library: downloaded and checked, nothing written. */
+	/**
+	 * Everything a player does with an invite code, from the code alone: signs them in with Minecraft if they aren't
+	 * (so the addon is theirs, as for any invite-only addon), redeems it, reads the Library again (an unlisted addon is
+	 * in their private index only) and looks the addon up, checked like any Library install. Nothing is installed until
+	 * the player says so.
+	 */
+	public CompletableFuture<LinkInstall.Offer> lookUpCode(String code) {
+		CompletableFuture<Void> signedIn = account.signedIn() ? CompletableFuture.completedFuture(null) : account.link();
+		return signedIn.thenCompose(v -> account.redeemed(code))
+			.thenCompose(r -> library.refresh().handle((i, e) -> r))
+			.thenCompose(r -> {
+				// Looked up on the render thread, where the game's addon lists are read.
+				CompletableFuture<LinkInstall.Offer> out = new CompletableFuture<>();
+				Async.onRenderThread(() -> lookUpLibrary(r.listing()).whenComplete((o, e) -> {
+					if (e != null) out.completeExceptionally(e);
+					else out.complete(o);
+				}));
+				return out;
+			});
+	}
+
 	public CompletableFuture<LinkInstall.Offer> lookUpLibrary(String id) {
 		LibraryIndex.Index index = library.index();
 		LibraryIndex.Entry e = index == null ? null : index.entry(id);
