@@ -35,6 +35,7 @@ import java.util.Map;
  *   ./gradlew libraryInvite -Paction=revoke-grant -Pplayer=&lt;uuid&gt;                       that player loses access (codes can't undo it)
  *   ./gradlew libraryInvite -Paction=restore-grant -Pplayer=&lt;uuid&gt;                      gives it back
  *   ./gradlew libraryInvite -Paction=show -Pshow=changelog,repo                       what everyone sees beyond the modules (-Pshow= for nothing)
+ *   ./gradlew libraryInvite -Paction=listed -Plisted=no                              unlisted: only players a code let in find it (yes: listed again)
  * </pre>
  *
  * The code is made here and never sent: the API keeps only its hash, so not even Myriad's server could tell anyone a code.
@@ -71,6 +72,9 @@ public abstract class LibraryInvite extends DefaultTask {
 	@Internal
 	public abstract Property<String> getShow();
 
+	@Internal
+	public abstract Property<String> getListed();
+
 	@TaskAction
 	public void run() throws Exception {
 		String action = getAction().getOrElse("list");
@@ -99,8 +103,13 @@ public abstract class LibraryInvite extends DefaultTask {
 				if (uuid == null) throw new GradleException("-Pplayer is the player's UUID (with or without dashes)");
 				request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, uuid);
 			}
+			case "listed" -> {
+				String listed = getListed().getOrElse("");
+				if (!listed.equals("yes") && !listed.equals("no")) throw new GradleException("-Plisted is yes (shown in the Library) or no (unlisted: only players a code let in find it)");
+				request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null, List.of(), listed.equals("yes"));
+			}
 			case "list", "grants" -> request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null);
-			default -> throw new GradleException("-Paction is create, list, revoke, revoke-all, grants, revoke-grant, restore-grant or show");
+			default -> throw new GradleException("-Paction is create, list, revoke, revoke-all, grants, revoke-grant, restore-grant, show or listed");
 		}
 		byte[] statement;
 		try {
@@ -123,6 +132,7 @@ public abstract class LibraryInvite extends DefaultTask {
 		}
 		if (action.equals("revoke") || action.equals("revoke-all")) req.put("invite", request.invite());
 		if (action.equals("show")) req.put("show", request.show());
+		if (action.equals("listed")) req.put("listed", request.listed());
 		if (action.equals("revoke-grant") || action.equals("restore-grant")) req.put("uuid", request.uuid());
 		String body = "{\"request\": " + Json.write(req) + ", \"signatures\": [" + LibraryStatements.signatureJson(key, statement) + "]}";
 
@@ -165,6 +175,8 @@ public abstract class LibraryInvite extends DefaultTask {
 			}
 			case "show" -> getLogger().quiet(request.show().isEmpty() ? "Done: everyone sees the name, description, icon and modules; the changelog and repository are for your players."
 				: "Done: everyone also sees the " + String.join(" and ", request.show().stream().map(x -> x.equals("repo") ? "repository" : x).toList()) + ".");
+			case "listed" -> getLogger().quiet(request.listed() ? "Done: it shows in the Library again (name, description, icon and modules), installed with a code."
+				: "Done: it's unlisted. It's in no public list, page or index; a player finds it only by entering a code you give them.");
 			default -> getLogger().quiet("Done.");
 		}
 	}
