@@ -33,6 +33,14 @@ class LibraryAccountTest {
 		assertTrue(LibraryAccount.isCode("  myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2 "));
 		assertFalse(LibraryAccount.isCode("github.com/someone/addon"));
 		assertFalse(LibraryAccount.isCode("https://example.com/feed.json"));
+		// Pasted from a chat or a document, with what often comes along.
+		for (String pasted : new String[] {"`myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2`", "**myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2**", "\"myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2\".",
+			"myr-ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2\r"}) {
+			assertTrue(LibraryAccount.isCode(pasted), pasted);
+			assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ2", LibraryAccount.canonical(pasted), pasted);
+		}
+		assertTrue(LibraryAccount.isCode("myr-ABCDE-FGHIJ"), "a code cut short is still meant as one (and redeeming says it has a typo)");
+		assertNull(LibraryAccount.canonical("myr-ABCDE-FGHIJ"));
 	}
 
 	@Test

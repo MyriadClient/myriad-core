@@ -19,6 +19,11 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 
 ## Unreleased
 
+### Addons
+
+- **A pasted invite code is recognised** even with what often comes along from a chat or document (quotes, backticks,
+  asterisks, a full stop), and anything starting with `myr-` is taken as a code, so a typo in one says so.
+
 ### For addon developers
 
 - **The developer dashboard** at myriadclient.dev/dashboard manages an invite-only addon from a web page: codes,

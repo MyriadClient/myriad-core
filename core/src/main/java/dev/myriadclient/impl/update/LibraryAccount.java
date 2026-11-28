@@ -216,14 +216,22 @@ public final class LibraryAccount {
 
 	private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-	/** Whether {@code typed} is an invite code (in any of the ways it can be written), rather than, say, a link. */
+	/**
+	 * Whether {@code typed} is an invite code, or meant as one (it starts with {@code myr-}, so a typo in it is said as
+	 * one), rather than, say, a link.
+	 */
 	public static boolean isCode(String typed) {
-		return canonical(typed) != null;
+		return canonical(typed) != null || (typed != null && trimmed(typed).toLowerCase(Locale.ROOT).matches("myr[-\\s].*"));
+	}
+
+	/** What was typed or pasted without what often comes along: spaces, quotes, backticks, asterisks, a full stop. */
+	private static String trimmed(String typed) {
+		return typed.strip().replaceAll("^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "");
 	}
 
 	static @Nullable String canonical(String typed) {
-		if (typed == null || typed.length() > 64) return null;
-		String c = typed.strip().toUpperCase(Locale.ROOT).replaceFirst("^MYR-?", "").replaceAll("[\\s-]", "");
+		if (typed == null || typed.length() > 96) return null;
+		String c = trimmed(typed).toUpperCase(Locale.ROOT).replaceFirst("^MYR-?", "").replaceAll("[\\s-]", "");
 		return c.matches("[A-Z2-7]{27}") ? c : null;
 	}
 
