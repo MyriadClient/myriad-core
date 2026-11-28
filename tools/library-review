@@ -14,6 +14,9 @@
 #   tools/library-review pause <id>                  take a listing out of the index until it's listed again (quick, no key)
 #   tools/library-review cert <listing|version|index> <ed25519:key> [days] [root key file]
 #                                                    certify a Library key with a root key (index keys expire, default 365 days)
+#   tools/library-review cert lease <ed25519:key> [days] [root key file]
+#                                                    certify the API's lease key (it signs the leases that open invite-only
+#                                                    addons, and nothing else); prints the value for LIBRARY_LEASE_CERT
 #   tools/library-review revoke <seq> <ed25519:key>... [--root <file>]  revoke Library keys with a root key
 #   tools/library-review archive                     keep a copy of the current index (for recovery)
 #
@@ -186,6 +189,21 @@ approve-version | approve-listing)
 	[[ $sha =~ ^[0-9a-f]{64}$ && $commit =~ ^[0-9a-f]{40}$ && $url =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+\.jar$ ]] \
 		|| die "the report's jar, hash or commit is missing"
 	[[ $(field .built "$r") == "$sha" ]] || die "the published jar isn't what its source builds: not signing"
+	# An invite-only addon is loaded from memory, which a few kinds of jar can't be (core would refuse it on every
+	# player's machine): not signed as one.
+	# Fails closed: a closed-source jar that can't be is signed only for a listing known to be public.
+	if [[ $builder == closed ]]; then
+		jq -e 'has("inviteOnly")' <<<"$r" >/dev/null || die "the builder's report predates the invite-only check; re-pin the builder to the current signer"
+		cant=$(jq -r '(.inviteOnly // []) | join("; ")' <<<"$r" | clean)
+		if [[ -n $cant ]]; then
+			[[ $invite == 1 ]] && die "an invite-only addon is loaded from memory, and this jar can't be: $cant"
+			if [[ $cmd != approve-listing ]]; then
+				access=$(curl -fsS --proto '=https' "$API/v1/library/addons/$id" 2>/dev/null | jq -r '.access // ""' 2>/dev/null || true)
+				[[ $API == http://localhost* && -z $access ]] && access=$(curl -fsS "$API/v1/library/addons/$id" 2>/dev/null | jq -r '.access // ""' 2>/dev/null || true)
+				[[ $access == public ]] || die "couldn't confirm $id is a public listing, and this jar can't be loaded from memory: $cant"
+			fi
+		fi
+	fi
 
 	if [[ $cmd == approve-listing ]]; then
 		buildhash=$(field .buildHash "$r"); owner=$(field .ownerId "$s"); repo_id=$(field .repoId "$s")
@@ -313,12 +331,20 @@ pause)
 cert)
 	[[ $# -ge 2 ]] || usage
 	role=$1 key=$2 days=${3:-365} root=${4:-$KEYS/root-primary.key}
-	[[ $role =~ ^(listing|version|index)$ && $days =~ ^[0-9]{1,4}$ && -f $root ]] || usage
+	[[ $role =~ ^(listing|version|index|lease)$ && $days =~ ^[0-9]{1,4}$ && -f $root ]] || usage
+	[[ $role != lease || $days -le 400 ]] || die "a lease key is certified for at most 400 days (renew it, rather than one long certificate)"
 	fields=(key="$key" role="$role")
-	[[ $role == index ]] && fields+=(not-after="$(( $(date +%s) + days * 86400 ))")
+	[[ $role == index || $role == lease ]] && fields+=(not-after="$(( $(date +%s) + days * 86400 ))")
 	signer library-statement key "${fields[@]}"
 	confirm "Certify this with the root key $root?"
 	sig=$(signed library-sign key "$root" "${fields[@]}")
+	if [[ $role == lease ]]; then
+		# The lease key's certificate isn't part of the index (it travels with each lease): it's set on the API beside
+		# the key, not posted. Nothing secret is in it.
+		echo "Set this as LIBRARY_LEASE_CERT on the API (beside LIBRARY_LEASE_KEY):"
+		jq -cn --argjson na "${fields[2]#not-after=}" --argjson s "$sig" '{notAfter: $na, signatures: [$s]}'
+		exit 0
+	fi
 	na=$( [[ $role == index ]] && echo "${fields[2]#not-after=}" || echo 0)
 	api POST /v1/library/approvals "$(jq -n --arg k "$key" --arg r "$role" --argjson na "$na" --argjson s "$sig" \
 		'{kind: "cert", doc: ({key: $k, role: $r, signatures: [$s]} + (if $r == "index" then {notAfter: $na} else {} end))}')" >/dev/null

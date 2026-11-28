@@ -40,6 +40,8 @@ class LibraryStatementsTest {
 			text("version", "id=my-addon version=1.2.0 size=5 sha256=" + A + " commit=" + C));
 		assertEquals("myriad-library-key:1\nkey=" + k + "\nrole=index\nnot-after=1900000000\n", text("key", "key=" + k + " role=index not-after=1900000000"));
 		assertEquals("myriad-library-key:1\nkey=" + k + "\nrole=listing\n", text("key", "key=" + k + " role=listing"));
+		// The lease key's certificate, as Myriad's API and core spell it (their tests pin the same bytes).
+		assertEquals("myriad-library-key:1\nkey=" + k + "\nrole=lease\nnot-after=1900000000\n", text("key", "key=" + k + " role=lease not-after=1900000000"));
 		assertEquals("myriad-library-yank:1\nid=my-addon\nversion=1.2.0\nsha256=" + A + "\n", text("yank", "id=my-addon version=1.2.0 sha256=" + A));
 		assertEquals("myriad-library-snapshot:1\nissued=10\nexpires=20\nbody-sha256=" + D + "\n", text("snapshot", "issued=10 expires=20 body-sha256=" + D));
 		assertEquals("myriad-library-revocations:1\nseq=3\nkey=" + k + "\n", text("revocations", "seq=3 key=" + k));
@@ -73,6 +75,7 @@ class LibraryStatementsTest {
 		assertThrows(IllegalArgumentException.class, () -> text("listing", "id=x-addon revision=1 repo-id=1 owner-id=2 source=open build=" + B + " key=" + k + "="));
 		assertThrows(IllegalArgumentException.class, () -> text("key", "key=" + k + " role=listing not-after=5"));
 		assertThrows(IllegalArgumentException.class, () -> text("key", "key=" + k + " role=index"));
+		assertThrows(IllegalArgumentException.class, () -> text("key", "key=" + k + " role=lease"), "a lease key's certificate always expires");
 		assertThrows(IllegalArgumentException.class, () -> text("key", "key=" + k + " role=root"));
 		assertThrows(IllegalArgumentException.class, () -> text("snapshot", "issued=20 expires=10 body-sha256=" + D));
 		assertThrows(IllegalArgumentException.class, () -> text("nonsense", "a=b"));

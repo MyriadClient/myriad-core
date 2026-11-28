@@ -109,6 +109,36 @@ class LibraryToolsTest {
 		assertThrows(java.io.IOException.class, () -> Inspect.inspect(jar, null));
 	}
 
+	/** An invite-only addon is loaded from memory: what can't work that way is said at review, before any player has it. */
+	@Test
+	void inspectorSaysWhatCantBeInviteOnly(@TempDir Path dir) throws Exception {
+		String plain = "{\"schemaVersion\": 1, \"id\": \"my-addon\", \"version\": \"1.0.0\"";
+		assertEquals(List.of(), Inspect.inspect(inviteJar(dir.resolve("a.jar"), plain + "}", Map.of()), null).get("inviteOnly"));
+		assertEquals(List.of("it bundles other mods (jars)"), Inspect.inspect(inviteJar(dir.resolve("b.jar"), plain + ", \"jars\": [{\"file\": \"lib.jar\"}]}", Map.of()), null).get("inviteOnly"));
+		assertEquals(List.of("it brings a language adapter"), Inspect.inspect(inviteJar(dir.resolve("c.jar"), plain + ", \"languageAdapters\": {\"x\": \"a.B\"}}", Map.of()), null).get("inviteOnly"));
+		assertEquals(List.of("its access widener (a.accesswidener) isn't in the jar"), Inspect.inspect(inviteJar(dir.resolve("d.jar"), plain + ", \"accessWidener\": \"a.accesswidener\"}", Map.of()), null).get("inviteOnly"));
+		assertEquals(List.of(), Inspect.inspect(inviteJar(dir.resolve("f.jar"), plain + ", \"accessWidener\": \"a.accesswidener\"}", Map.of("a.accesswidener", "accessWidener v2 official\n")), null).get("inviteOnly"),
+			"an access widener is fine: it works from memory");
+		assertEquals(List.of("it's a multi-release jar", "it carries native code"),
+			Inspect.inspect(inviteJar(dir.resolve("e.jar"), plain + "}", Map.of("META-INF/versions/25/a.txt", "x", "natives/libthing.so", "x")), null).get("inviteOnly"));
+		assertEquals(List.of("it carries native code"), Inspect.inspect(inviteJar(dir.resolve("g.jar"), plain + "}", Map.of("natives/libthing.so.1", "x")), null).get("inviteOnly"), "a versioned native library");
+		assertEquals(List.of("its access widener (a.accesswidener) isn't UTF-8 text starting with its header"),
+			Inspect.inspect(inviteJar(dir.resolve("h.jar"), plain + ", \"accessWidener\": \"a.accesswidener\"}", Map.of("a.accesswidener", "not a widener\n")), null).get("inviteOnly"),
+			"core would refuse it on every player's machine");
+	}
+
+	private static Path inviteJar(Path jar, String modJson, Map<String, String> more) throws Exception {
+		try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(jar))) {
+			z.putNextEntry(new ZipEntry("fabric.mod.json"));
+			z.write(modJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			for (Map.Entry<String, String> e : new java.util.TreeMap<>(more).entrySet()) {
+				z.putNextEntry(new ZipEntry(e.getKey()));
+				z.write(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+		}
+		return jar;
+	}
+
 	// ---- trust chain ------------------------------------------------------------------------------------------------
 
 	static Map<String, Object> sig(Signing.Key k, byte[] statement) throws Exception {

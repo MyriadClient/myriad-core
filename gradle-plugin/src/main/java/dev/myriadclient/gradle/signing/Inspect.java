@@ -70,7 +70,11 @@ public final class Inspect {
 	private static final long MAX_ENTRY = 32L * 1024 * 1024;
 	private static final int MAX_ENTRIES = 20_000;
 	private static final Pattern URL = Pattern.compile("(?i)\\b(?:https?|wss?)://([a-z0-9.-]{1,253})(?::\\d{1,5})?(?:[/?#]|$)");
-	private static final Pattern NATIVE = Pattern.compile("(?i).+\\.(so|dll|dylib|jnilib)");
+	/** Native libraries, versioned ones ({@code libx.so.1}) included: the same names core refuses. */
+	private static final Pattern NATIVE = Pattern.compile("(?i).+\\.(so(\\.[0-9]+)*|dll|dylib|jnilib)");
+	private static final Pattern MULTI_RELEASE = Pattern.compile("(?im)^multi-release\\s*:\\s*true\\s*$");
+	/** The first line of an access widener or class tweaker, as Fabric's reader wants it. */
+	private static final Pattern WIDENER_HEADER = Pattern.compile("\\A\\uFEFF?(accessWidener|classTweaker)\\s+v[0-9]+\\s+\\S+");
 	private static final Set<String> LOADER_SUPERS = Set.of("java/lang/ClassLoader", "java/net/URLClassLoader", "java/security/SecureClassLoader");
 	/** Kinds found per class: accepting one class's never covers another's. */
 	static final Set<String> PER_CLASS = Set.of("classloader", "unsafe", "process", "native-load", "network", "reflection", "instrument", "desktop", "jndi",
@@ -157,6 +161,7 @@ public final class Inspect {
 		if (source != null) unexplained(classes, source, findings);
 
 		report.put("icon", icon(meta.get("icon"), entries));
+		report.put("inviteOnly", notFromMemory(meta, entries, manifest));
 		List<Map<String, Object>> list = new ArrayList<>();
 		findings.forEach((id, where) -> {
 			Map<String, Object> f = new LinkedHashMap<>();
@@ -166,6 +171,38 @@ public final class Inspect {
 		});
 		report.put("findings", list);
 		return report;
+	}
+
+	/**
+	 * Why this jar couldn't be an invite-only addon; empty when it could. Myriad loads those from memory, never from a
+	 * file in the mods folder, and a few things only work from a file or only while Fabric looks for mods. Core refuses
+	 * the same list when it loads one; said here so the developer hears it at review, not from their players.
+	 */
+	static List<String> notFromMemory(Map<String, Object> meta, Map<String, byte[]> entries, byte[] manifest) {
+		List<String> out = new ArrayList<>();
+		if (meta.get("jars") instanceof List<?> l && !l.isEmpty()) out.add("it bundles other mods (jars)");
+		if (meta.get("languageAdapters") instanceof Map<?, ?> m && !m.isEmpty()) out.add("it brings a language adapter");
+		// An access widener works from memory, but Fabric stops the game over one it can't find: it must be in the jar.
+		for (String key : List.of("accessWidener", "classTweaker")) {
+			if (!(meta.get(key) instanceof String file)) continue;
+			byte[] text = entries.get(file.startsWith("/") ? file.substring(1) : file);
+			if (text == null) out.add("its access widener (" + file + ") isn't in the jar");
+			else if (!WIDENER_HEADER.matcher(strictUtf8(text)).lookingAt()) out.add("its access widener (" + file + ") isn't UTF-8 text starting with its header");
+		}
+		boolean versions = entries.keySet().stream().anyMatch(n -> n.toLowerCase(java.util.Locale.ROOT).startsWith("meta-inf/versions/"));
+		if (versions || (manifest != null && MULTI_RELEASE.matcher(new String(manifest, StandardCharsets.UTF_8)).find())) out.add("it's a multi-release jar");
+		if (entries.keySet().stream().anyMatch(n -> NATIVE.matcher(n).matches())) out.add("it carries native code");
+		return out;
+	}
+
+	/** {@code bytes} as UTF-8, or "" when they aren't valid UTF-8 (Fabric reads access wideners strictly and stops the game over a bad byte). */
+	private static String strictUtf8(byte[] bytes) {
+		try {
+			return StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+				.onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+		} catch (java.nio.charset.CharacterCodingException e) {
+			return "";
+		}
 	}
 
 	/**

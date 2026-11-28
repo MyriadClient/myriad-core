@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * tests hold signatures made here to that). Built from {@code name=value} fields, every one checked: a statement that
  * doesn't pass is never written, so nothing odd is ever signed.
  * <pre>
- * key          key=ed25519:… role=listing|version|index [not-after=&lt;unix s&gt;, index only]
+ * key          key=ed25519:… role=listing|version|index|lease [not-after=&lt;unix s&gt;, index and lease only]
  * revocations  seq=N key=…(0..64)
  * listing      id revision repo-id owner-id source=open|closed [download-repo-id, closed only] build provides=a,b key=…(1..8)
  * version      id version size sha256 commit
@@ -45,8 +45,9 @@ public final class LibraryStatements {
 			case "key" -> {
 				String key = f.key("key");
 				String role = f.one("role");
-				if (!Set.of("listing", "version", "index").contains(role)) throw new IllegalArgumentException("role is listing, version or index");
-				String notAfter = role.equals("index") ? "\nnot-after=" + f.number("not-after") : f.none("not-after");
+				if (!Set.of("listing", "version", "index", "lease").contains(role)) throw new IllegalArgumentException("role is listing, version, index or lease");
+				// The keys that sit on a server (index, lease) are certified for a time; the offline ones until revoked.
+				String notAfter = role.equals("index") || role.equals("lease") ? "\nnot-after=" + f.number("not-after") : f.none("not-after");
 				yield "myriad-library-key:1\nkey=" + key + "\nrole=" + role + notAfter + "\n";
 			}
 			case "revocations" -> "myriad-library-revocations:1\nseq=" + f.number("seq") + "\n" + f.keyLines(0, 64);
