@@ -17,6 +17,31 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.13.1
+
+A fresh Myriad opens on the Addons window, access given back to an invite-only addon works at the next start, and
+addon developers can run the Library's review before they release. No API changes.
+
+### Addons
+
+- **Myriad on its own starts with the Addons window open**, so a new player finds the Library's addons straight away.
+- **Invite-only access given back works at the next start.** A remembered "access taken away" is asked about again
+  whenever the game starts online, and the copy already downloaded opens again: one restart, not two.
+- An invite-only addon's Details no longer list how it's kept.
+
+### For addon developers
+
+- **`./gradlew libraryCheck`** runs the Myriad Library's review on the built jar: it fails on what would keep the addon
+  from being listed (one key instead of two, a reserved id, and with `-PinviteOnly` what an invite-only addon can't
+  use) and lists what the maintainer would look at before a first listing.
+- **Ask for invite-only in `fabric.mod.json`**: `"custom": { "myriad": { "access": "invite" } }`. The Library's review
+  shows the request with the release.
+
+### Internals
+
+- Core's own dev client (`:core:runClient`) starts again (core is now a named mod in its dev runs) and has the dev
+  console and `-PopenUi`, like an addon's.
+
 ## 2.13.0
 
 Invite-only Library addons are no longer a jar in your mods folder: they're kept sealed for your account and loaded
