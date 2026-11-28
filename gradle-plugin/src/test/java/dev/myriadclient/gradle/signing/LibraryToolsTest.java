@@ -122,6 +122,9 @@ class LibraryToolsTest {
 		assertEquals(List.of("it's a multi-release jar", "it carries native code"),
 			Inspect.inspect(inviteJar(dir.resolve("e.jar"), plain + "}", Map.of("META-INF/versions/25/a.txt", "x", "natives/libthing.so", "x")), null).get("inviteOnly"));
 		assertEquals(List.of("it carries native code"), Inspect.inspect(inviteJar(dir.resolve("g.jar"), plain + "}", Map.of("natives/libthing.so.1", "x")), null).get("inviteOnly"), "a versioned native library");
+		assertEquals("public", Inspect.inspect(dir.resolve("a.jar"), null).get("access"), "public unless the developer asks");
+		assertEquals("invite", Inspect.inspect(inviteJar(dir.resolve("i.jar"), plain + ", \"custom\": {\"myriad\": {\"access\": \"invite\"}}}", Map.of()), null).get("access"),
+			"the developer's request for invite-only, from custom.myriad.access");
 		assertEquals(List.of("its access widener (a.accesswidener) isn't UTF-8 text starting with its header"),
 			Inspect.inspect(inviteJar(dir.resolve("h.jar"), plain + ", \"accessWidener\": \"a.accesswidener\"}", Map.of("a.accesswidener", "not a widener\n")), null).get("inviteOnly"),
 			"core would refuse it on every player's machine");

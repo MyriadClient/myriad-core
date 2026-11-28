@@ -120,6 +120,8 @@ public final class Inspect {
 		Map<?, ?> myriad = custom.get("myriad") instanceof Map<?, ?> m ? m : Map.of();
 		report.put("keys", myriad.get("keys") instanceof List<?> l ? l.stream().filter(String.class::isInstance).toList() : List.of());
 		report.put("updates", myriad.get("updates") instanceof String s ? s : null);
+		// The developer's request (custom.myriad.access): the maintainer decides, but sees what was asked for.
+		report.put("access", "invite".equals(myriad.get("access")) ? "invite" : "public");
 
 		Set<String> classes = new TreeSet<>();
 		Map<String, ClassInfo> infos = new LinkedHashMap<>();

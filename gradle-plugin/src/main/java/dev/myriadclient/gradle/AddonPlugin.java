@@ -375,6 +375,14 @@ public final class AddonPlugin implements Plugin<Project> {
 			t.getPlayer().set(project.provider(() -> (String) project.findProperty("player")));
 			t.getShow().set(project.provider(() -> (String) project.findProperty("show")));
 		});
+		project.getTasks().register("libraryCheck", LibraryCheck.class, t -> {
+			t.setGroup("publishing");
+			t.setDescription("Runs the Myriad Library's review on the built jar: what would keep it from being listed, and what the maintainer would look at (-PinviteOnly for an invite-only addon).");
+			Jar jar = (Jar) project.getTasks().getByName("jar");
+			t.dependsOn(jar);
+			t.getJar().set(jar.getArchiveFile());
+			t.getInviteOnly().set(project.provider(() -> project.hasProperty("inviteOnly")));
+		});
 		project.getTasks().register("signAddon", SignAddon.class, t -> {
 			t.setGroup("publishing");
 			t.setDescription("Signs the built jar for Myriad's updater (writes <jar>.sig; key from MYRIAD_SIGNING_KEY).");

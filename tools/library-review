@@ -4,7 +4,7 @@
 #   tools/library-review pending                     what's waiting (and recent failures)
 #   tools/library-review show <n>                    one submission: its report, findings, and (closed source) its source
 #   tools/library-review accept <n>                  build a new closed-source addon (it waits until accepted)
-#   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite]
+#   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite|--public]
 #                                                    list a new addon (or re-list one: new build logic, accepted findings),
 #                                                    then sign this version too
 #   tools/library-review approve-version <n>         sign a version that waited for review
@@ -171,12 +171,13 @@ reject)
 approve-version | approve-listing)
 	[[ $# -ge 1 ]] || usage
 	n=$1; shift
-	accepted=(); listing_only=0; invite=0
+	accepted=(); listing_only=0; invite=0; public=0
 	while [[ $# -gt 0 ]]; do
 		case $1 in
 			--accept) accepted+=("$2"); shift 2 ;;
 			--listing-only) listing_only=1; shift ;;
 			--invite) invite=1; shift ;;
+			--public) public=1; shift ;;
 			*) usage ;;
 		esac
 	done
@@ -191,6 +192,10 @@ approve-version | approve-listing)
 	[[ $(field .built "$r") == "$sha" ]] || die "the published jar isn't what its source builds: not signing"
 	# An invite-only addon is loaded from memory, which a few kinds of jar can't be (core would refuse it on every
 	# player's machine): not signed as one.
+	# The developer asks for invite-only in fabric.mod.json (custom.myriad.access): a new listing must say which it is.
+	if [[ $cmd == approve-listing && $(field .access "$r") == invite && $invite != 1 && $public != 1 ]]; then
+		die "the developer asks for an invite-only listing: approve with --invite (or --public to list it for everyone)"
+	fi
 	# Fails closed: a closed-source jar that can't be is signed only for a listing known to be public.
 	if [[ $builder == closed ]]; then
 		jq -e 'has("inviteOnly")' <<<"$r" >/dev/null || die "the builder's report predates the invite-only check; re-pin the builder to the current signer"
