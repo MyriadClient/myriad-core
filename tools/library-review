@@ -12,6 +12,7 @@
 #   tools/library-review upload-jar <id> <version> <jar>  hand an invite-only release's signed jar to the API (a retry)
 #   tools/library-review yank <id> <version>         take a release back, for good (signed with the listing key)
 #   tools/library-review pause <id>                  take a listing out of the index until it's listed again (quick, no key)
+#   tools/library-review delete <id>                 delete a paused listing and everything kept for it, for good
 #   tools/library-review cert <listing|version|index> <ed25519:key> [days] [root key file]
 #                                                    certify a Library key with a root key (index keys expire, default 365 days)
 #   tools/library-review cert lease <ed25519:key> [days] [root key file]
@@ -331,6 +332,12 @@ pause)
 	[[ $# -eq 1 ]] || usage
 	confirm "Take $1 out of the Library until it's listed again?"
 	api POST "/v1/library/listings/$1/pause" '{}' >/dev/null && echo "Paused."
+	;;
+
+delete)
+	[[ $# -eq 1 && $1 =~ ^[a-z][a-z0-9_-]{1,63}$ ]] || usage
+	confirm "Delete $1 and everything kept for it (versions, jars, players, codes, activity), for good? It must be paused first."
+	api DELETE "/v1/library/listings/$1" >/dev/null && echo "Deleted."
 	;;
 
 cert)
