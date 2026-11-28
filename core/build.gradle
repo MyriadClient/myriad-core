@@ -4,6 +4,21 @@ base {
 
 loom {
 	accessWidenerPath = file("src/main/resources/myriad.accesswidener")
+	// Core as a named mod in its own dev runs: Fabric makes its language adapter before the class path is open, and
+	// finds the classes only through the mod's groups.
+	mods {
+		myriad {
+			sourceSet sourceSets.main
+		}
+	}
+	// Core's own dev client gets the dev console, and -PopenUi as addons' dev clients do.
+	runs {
+		client {
+			property "myriad.dev", "true"
+			property "myriad.openUi", String.valueOf(project.hasProperty("openUi"))
+			property "myriad.devConsole", "myriad-dev-inbox"
+		}
+	}
 }
 
 repositories {
