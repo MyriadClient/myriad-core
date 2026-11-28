@@ -98,7 +98,7 @@ public final class AddonsPanel extends WidgetPanel {
 		}
 		HBox top = new HBox(4);
 		top.addWeighted(new TextField(() -> query).onChange(q -> query = q).placeholder("Search addons and modules").search(), 1);
-		top.addFixed(new Button("\uf0c1 Add from link or code", () -> AddAddonPanel.open(here())).quiet().tooltip("Install an addon from a GitHub repo, its feed, or an invite code its developer gave you"), 124);
+		top.addFixed(new Button("\uf0c1 Manually Add", () -> AddAddonPanel.open(here())).quiet().tooltip("Install an addon from a GitHub repo, its feed, or an invite code its developer gave you"), 96);
 		content.add(top);
 
 		List<Addon> installed = Myriad.addons();
@@ -594,7 +594,7 @@ public final class AddonsPanel extends WidgetPanel {
 		@Override
 		protected float drawBadges(Canvas c, float right, float cy) {
 			if (failed()) right = badge(c, " Failed", right, cy, theme().red.argb(), true) - 4;
-			if (updates.removing(addon.id())) return badge(c, UpdateManager.inMemory(addon.id()) ? " Removed at the next start" : " Removed when you quit", right, cy, theme().red.argb(), true) - 4;
+			if (updates.removing(addon.id())) return badge(c, " Removed", right, cy, theme().red.argb(), true) - 4;
 			UpdateManager.State u = updates.state(addon.id());
 			if (u != null) right = switch (u.kind()) {
 				case AVAILABLE -> badge(c, " " + u.version(), right, cy, theme().accent.argb(), true) - 4;

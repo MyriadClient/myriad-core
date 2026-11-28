@@ -50,4 +50,22 @@ class AddonIconsTest {
 		assertEquals(0x80FF0000, out[0], Integer.toHexString(out[0]));
 		assertArrayEquals(new int[] {0}, AddonIcons.resize(new int[] {0, 0, 0, 0}, 2, 2, 1, 1));
 	}
+
+	/** Corners rounded like the UI's: the very corner gone, the middle and the edges' centres untouched, the curve smooth. */
+	@Test
+	void cornersAreRounded() {
+		int n = 48;
+		int[] argb = new int[n * n];
+		java.util.Arrays.fill(argb, 0xFF336699);
+		int[] r = AddonIcons.rounded(argb, n, n);
+		assertEquals(0, r[0] >>> 24, "the corner pixel is see-through");
+		assertEquals(0, r[n * n - 1] >>> 24);
+		assertEquals(0xFF336699, r[(n / 2) * n + n / 2], "the middle is untouched");
+		assertEquals(0xFF336699, r[n / 2], "and the middle of the top edge");
+		int partial = r[2 * n + 1] >>> 24;
+		assertTrue(partial > 0 && partial < 255 || (r[1 * n + 2] >>> 24) > 0 && (r[1 * n + 2] >>> 24) < 255, "a smooth edge, not a step");
+		assertEquals(0x336699, r[0] & 0xFFFFFF, "colours are kept, only the alpha changes");
+		int[] tiny = {0xFF000000, 0xFF000000, 0xFF000000, 0xFF000000};
+		assertArrayEquals(tiny, AddonIcons.rounded(tiny.clone(), 2, 2), "too small to round");
+	}
 }

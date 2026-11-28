@@ -168,7 +168,7 @@ public abstract class LibraryInvite extends DefaultTask {
 
 					      %s
 
-					  Give this code to who you're inviting: in Myriad's Addons window, Add from link or code.
+					  Give this code to who you're inviting: in Myriad's Addons window, Manually Add.
 					  It's shown only now: Myriad keeps only its hash. Revoke it with -Paction=revoke -Pinvite=%d.
 					""".formatted(invite, id, request.uses(), request.uses() == 1 ? "use" : "uses", Instant.ofEpochSecond(request.notAfter()).toString().substring(0, 10),
 					request.label().isEmpty() ? "" : " (" + request.label() + ")", Invites.shown(code), invite));

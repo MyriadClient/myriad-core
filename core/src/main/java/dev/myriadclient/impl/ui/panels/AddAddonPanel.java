@@ -33,6 +33,8 @@ public final class AddAddonPanel extends WidgetPanel {
 	private LinkInstall.Offer offer;
 	private String problem;
 	private TextField linkField;
+	/** Whether the access token field shows: only for a link, once asked for or once a lookup suggests it's private. */
+	private boolean wantsToken;
 
 	/** Set while the card is being opened: a card left open isn't brought back with the layout at the next start. */
 	private static boolean requested;
@@ -82,8 +84,13 @@ public final class AddAddonPanel extends WidgetPanel {
 		content.add(linkField);
 		if (isCode()) {
 			if (!updates.account().signedIn()) content.add(new Note("You'll be signed in with your Minecraft account, so the addon is yours alone."));
-		} else {
-			content.add(new TextField(() -> token).onChange(s -> token = s).masked().placeholder("Access token, for a private repo or feed (optional)"));
+		} else if (wantsToken || !token.isBlank()) {
+			content.add(new TextField(() -> token).onChange(s -> token = s).masked().placeholder("Access token for the private repo or feed"));
+		} else if (!link.isBlank()) {
+			content.add(new Button("Private repo or feed? Add an access token", () -> {
+				wantsToken = true;
+				rebuild();
+			}).quiet());
 		}
 		if (problem != null) content.add(new Note("Can't install it: " + problem + ".").error());
 		LinkInstall.Offer o = offer;
@@ -130,6 +137,8 @@ public final class AddAddonPanel extends WidgetPanel {
 			looking = false;
 			if (err != null) problem = UpdateManager.reasonOf(err);
 			else offer = o;
+			// A link that couldn't be read may be a private one: offer the token field with the reason.
+			if (err != null && !code) wantsToken = true;
 			rebuild();
 			// A code may have signed the player in and brought an unlisted addon into their Library: the list shows it.
 			if (code) refreshAddonsWindow();

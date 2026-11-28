@@ -21,6 +21,9 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 
 ### Addons
 
+- **Manually Add** (was Add from link or code) asks for an access token only when it's needed: for a link, once you
+  press "Private repo or feed?" or when the link can't be read. A code never shows the token field.
+- An addon you removed shows a plain **Removed** badge, and addon icons have the UI's rounded corners.
 - **A pasted invite code is recognised** even with what often comes along from a chat or document (quotes, backticks,
   asterisks, a full stop), and anything starting with `myr-` is taken as a code, so a typo in one says so.
 

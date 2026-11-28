@@ -158,7 +158,7 @@ public final class AddonIcons {
 		}
 		if (icon.texture == null) {
 			int dw = Math.min(px, icon.w), dh = Math.min(px, icon.h);
-			int[] argb = dw == icon.w && dh == icon.h ? icon.argb : resize(icon.argb, icon.w, icon.h, dw, dh);
+			int[] argb = rounded(dw == icon.w && dh == icon.h ? icon.argb.clone() : resize(icon.argb, icon.w, icon.h, dw, dh), dw, dh);
 			NativeImage image = new NativeImage(dw, dh, false);
 			for (int y = 0; y < dh; y++) for (int x = 0; x < dw; x++) image.setPixel(x, y, argb[y * dw + x]);
 			Identifier id = Identifier.fromNamespaceAndPath("myriad", "addon_icon/" + next++);
@@ -168,6 +168,28 @@ public final class AddonIcons {
 			icon.wantedPx = px;
 		}
 		return icon.texture;
+	}
+
+	/**
+	 * {@code argb} ({@code w} by {@code h}) with its corners rounded like the rest of the UI's (about 14% of its size, so
+	 * the same at every scale), the edge smoothed: each corner pixel keeps the share of it inside the curve.
+	 */
+	static int[] rounded(int[] argb, int w, int h) {
+		float r = Math.min(w, h) * 0.14f;
+		if (r < 1) return argb;
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				// Distance past the corner circle, measured from pixel centres; only pixels in a corner square are touched.
+				float cx = x + 0.5f < r ? r : x + 0.5f > w - r ? w - r : -1, cy = y + 0.5f < r ? r : y + 0.5f > h - r ? h - r : -1;
+				if (cx < 0 || cy < 0) continue;
+				float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+				float cover = Math.clamp(r - (float) Math.sqrt(dx * dx + dy * dy) + 0.5f, 0, 1);
+				if (cover >= 1) continue;
+				int p = argb[y * w + x];
+				argb[y * w + x] = ((int) ((p >>> 24) * cover) << 24) | (p & 0xFFFFFF);
+			}
+		}
+		return argb;
 	}
 
 	/**
