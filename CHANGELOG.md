@@ -17,6 +17,29 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.14.0
+
+Invite-only addons can be unlisted, and a code alone installs one. No API changes.
+
+### Addons
+
+- **Add from link or code.** The Addons window's add card takes an invite code as well as a link. A code signs you in
+  with Minecraft if you aren't, redeems it and shows the addon, checked like any Library install, to install in one
+  step.
+- **Unlisted invite-only addons** aren't in the Library for anyone without a code, nor on the website. Once a code lets
+  you in, the addon is in your Library and installs, updates and loads like any other invite-only addon; its icon and
+  details come with your sign-in.
+
+### For addon developers
+
+- `./gradlew libraryInvite -Paction=listed -Plisted=no` unlists an invite-only addon (`yes` lists it again). Unlisted,
+  it's in no public list, page or index, its id included.
+
+### Internals
+
+- Signed in, the game reads a private index beside the public one: the player's unlisted addons, signed with the index
+  key over a statement that names the player, so it can never pass for the public index. Kept in memory only.
+
 ## 2.13.1
 
 A fresh Myriad opens on the Addons window, access given back to an invite-only addon works at the next start, and
