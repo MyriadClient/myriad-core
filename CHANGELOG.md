@@ -17,6 +17,15 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## Unreleased
+
+### For addon developers
+
+- **The developer dashboard** at myriadclient.dev/dashboard manages an invite-only addon from a web page: codes,
+  players, listed or unlisted, and an activity log. `./gradlew libraryInvite -Paction=dashboard -Pdashboard=off` keeps
+  an addon to the signing key alone; `-Paction=log` shows what was done, by whom.
+- `libraryInvite`'s new code message points players to Add from link or code.
+
 ## 2.14.0
 
 Invite-only addons can be unlisted, and a code alone installs one. No API changes.

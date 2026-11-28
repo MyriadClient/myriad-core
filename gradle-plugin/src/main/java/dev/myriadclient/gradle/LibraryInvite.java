@@ -36,6 +36,8 @@ import java.util.Map;
  *   ./gradlew libraryInvite -Paction=restore-grant -Pplayer=&lt;uuid&gt;                      gives it back
  *   ./gradlew libraryInvite -Paction=show -Pshow=changelog,repo                       what everyone sees beyond the modules (-Pshow= for nothing)
  *   ./gradlew libraryInvite -Paction=listed -Plisted=no                              unlisted: only players a code let in find it (yes: listed again)
+ *   ./gradlew libraryInvite -Paction=dashboard -Pdashboard=off                       only this key manages it (on: its owner may use the website too)
+ *   ./gradlew libraryInvite -Paction=log                                             what was done, by whom (this key or the dashboard)
  * </pre>
  *
  * The code is made here and never sent: the API keeps only its hash, so not even Myriad's server could tell anyone a code.
@@ -75,6 +77,9 @@ public abstract class LibraryInvite extends DefaultTask {
 	@Internal
 	public abstract Property<String> getListed();
 
+	@Internal
+	public abstract Property<String> getDashboard();
+
 	@TaskAction
 	public void run() throws Exception {
 		String action = getAction().getOrElse("list");
@@ -108,8 +113,13 @@ public abstract class LibraryInvite extends DefaultTask {
 				if (!listed.equals("yes") && !listed.equals("no")) throw new GradleException("-Plisted is yes (shown in the Library) or no (unlisted: only players a code let in find it)");
 				request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null, List.of(), listed.equals("yes"));
 			}
-			case "list", "grants" -> request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null);
-			default -> throw new GradleException("-Paction is create, list, revoke, revoke-all, grants, revoke-grant, restore-grant, show or listed");
+			case "dashboard" -> {
+				String on = getDashboard().getOrElse("");
+				if (!on.equals("on") && !on.equals("off")) throw new GradleException("-Pdashboard is on (its owner may manage it from myriadclient.dev/dashboard) or off (only this key)");
+				request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null, List.of(), null, on.equals("on"));
+			}
+			case "list", "grants", "log" -> request = new Invites.Request(id, action, api, now, Invites.nonce(), null, 0, 0, null, 0, null);
+			default -> throw new GradleException("-Paction is create, list, revoke, revoke-all, grants, revoke-grant, restore-grant, show, listed, dashboard or log");
 		}
 		byte[] statement;
 		try {
@@ -133,6 +143,7 @@ public abstract class LibraryInvite extends DefaultTask {
 		if (action.equals("revoke") || action.equals("revoke-all")) req.put("invite", request.invite());
 		if (action.equals("show")) req.put("show", request.show());
 		if (action.equals("listed")) req.put("listed", request.listed());
+		if (action.equals("dashboard")) req.put("dashboard", request.dashboard());
 		if (action.equals("revoke-grant") || action.equals("restore-grant")) req.put("uuid", request.uuid());
 		String body = "{\"request\": " + Json.write(req) + ", \"signatures\": [" + LibraryStatements.signatureJson(key, statement) + "]}";
 
@@ -157,10 +168,10 @@ public abstract class LibraryInvite extends DefaultTask {
 
 					      %s
 
-					  Give this code to who you're inviting: in Myriad, Addons → Browse the Library → %s → Redeem code.
+					  Give this code to who you're inviting: in Myriad's Addons window, Add from link or code.
 					  It's shown only now: Myriad keeps only its hash. Revoke it with -Paction=revoke -Pinvite=%d.
 					""".formatted(invite, id, request.uses(), request.uses() == 1 ? "use" : "uses", Instant.ofEpochSecond(request.notAfter()).toString().substring(0, 10),
-					request.label().isEmpty() ? "" : " (" + request.label() + ")", Invites.shown(code), id, invite));
+					request.label().isEmpty() ? "" : " (" + request.label() + ")", Invites.shown(code), invite));
 			}
 			case "list" -> table(answer, List.of("id", "label", "usesLeft", "maxUses", "expires", "revoked"), List.of("Invite", "Label", "Left", "Of", "Expires", "Revoked"));
 			case "grants" -> {
@@ -175,6 +186,13 @@ public abstract class LibraryInvite extends DefaultTask {
 			}
 			case "show" -> getLogger().quiet(request.show().isEmpty() ? "Done: everyone sees the name, description, icon and modules; the changelog and repository are for your players."
 				: "Done: everyone also sees the " + String.join(" and ", request.show().stream().map(x -> x.equals("repo") ? "repository" : x).toList()) + ".");
+			case "dashboard" -> getLogger().quiet(request.dashboard() ? "Done: its owner can manage its codes and players at https://myriadclient.dev/dashboard (GitHub sign-in, two-factor required)."
+				: "Done: the dashboard is off for it. Codes and players are managed with this key alone; -Pdashboard=on turns it back on.");
+			case "log" -> {
+				if (answer instanceof List<?> rows && !rows.isEmpty()) {
+					for (Object o : rows) if (o instanceof Map<?, ?> m) getLogger().quiet(String.format("  %-20s  %-22s  %-14s  %s", m.get("at"), m.get("actor"), m.get("action"), m.get("detail")));
+				} else getLogger().quiet("Nothing done yet.");
+			}
 			case "listed" -> getLogger().quiet(request.listed() ? "Done: it shows in the Library again (name, description, icon and modules), installed with a code."
 				: "Done: it's unlisted. It's in no public list, page or index; a player finds it only by entering a code you give them.");
 			default -> getLogger().quiet("Done.");

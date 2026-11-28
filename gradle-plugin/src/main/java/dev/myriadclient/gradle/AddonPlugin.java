@@ -355,7 +355,7 @@ public final class AddonPlugin implements Plugin<Project> {
 		});
 		project.getTasks().register("libraryInvite", LibraryInvite.class, t -> {
 			t.setGroup("publishing");
-			t.setDescription("Manages an invite-only Library listing's invites (-Paction=create|list|revoke|revoke-all|grants|revoke-grant|restore-grant|show|listed), signed with the developer key.");
+			t.setDescription("Manages an invite-only Library listing's invites (-Paction=create|list|revoke|revoke-all|grants|revoke-grant|restore-grant|show|listed|dashboard|log), signed with the developer key.");
 			t.getAddonId().set(project.provider(() -> {
 				Object given = project.findProperty("myriadAddonId");
 				if (given != null) return given.toString();
@@ -375,6 +375,7 @@ public final class AddonPlugin implements Plugin<Project> {
 			t.getPlayer().set(project.provider(() -> (String) project.findProperty("player")));
 			t.getShow().set(project.provider(() -> (String) project.findProperty("show")));
 			t.getListed().set(project.provider(() -> (String) project.findProperty("listed")));
+			t.getDashboard().set(project.provider(() -> (String) project.findProperty("dashboard")));
 		});
 		project.getTasks().register("libraryCheck", LibraryCheck.class, t -> {
 			t.setGroup("publishing");

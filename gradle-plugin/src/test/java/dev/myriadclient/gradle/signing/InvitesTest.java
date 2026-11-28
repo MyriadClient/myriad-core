@@ -35,6 +35,12 @@ class InvitesTest {
 			new String(Invites.bytes(unlisted), StandardCharsets.US_ASCII));
 		assertThrows(IllegalArgumentException.class, () -> Invites.bytes(new Invites.Request("closed-addon", "listed", "https://api.myriadclient.dev", 1, "nonce-00000000000000000006", null, 0, 0, null, 0, null)),
 			"listed says yes or no");
+		Invites.Request off = new Invites.Request("closed-addon", "dashboard", "https://api.myriadclient.dev", 1800000000, "nonce-00000000000000000007", null, 0, 0, null, 0, null, java.util.List.of(), null, false);
+		assertEquals("myriad-library-invite:1\nid=closed-addon\naction=dashboard\napi=https://api.myriadclient.dev\nissued=1800000000\nnonce=nonce-00000000000000000007\ndashboard=off\n",
+			new String(Invites.bytes(off), StandardCharsets.US_ASCII));
+		Invites.Request log = new Invites.Request("closed-addon", "log", "https://api.myriadclient.dev", 1800000000, "nonce-00000000000000000008", null, 0, 0, null, 0, null);
+		assertEquals("myriad-library-invite:1\nid=closed-addon\naction=log\napi=https://api.myriadclient.dev\nissued=1800000000\nnonce=nonce-00000000000000000008\n",
+			new String(Invites.bytes(log), StandardCharsets.US_ASCII));
 	}
 
 	@Test

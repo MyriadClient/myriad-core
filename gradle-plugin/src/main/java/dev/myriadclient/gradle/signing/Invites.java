@@ -62,15 +62,20 @@ public final class Invites {
 
 	/** A request's fields (only those its action uses are read). */
 	public record Request(String id, String action, String api, long issued, String nonce, String codeSha256, long uses, long notAfter, String label,
-						  long invite, String uuid, java.util.List<String> show, Boolean listed) {
+						  long invite, String uuid, java.util.List<String> show, Boolean listed, Boolean dashboard) {
 		public Request(String id, String action, String api, long issued, String nonce, String codeSha256, long uses, long notAfter, String label,
 					   long invite, String uuid) {
-			this(id, action, api, issued, nonce, codeSha256, uses, notAfter, label, invite, uuid, java.util.List.of(), null);
+			this(id, action, api, issued, nonce, codeSha256, uses, notAfter, label, invite, uuid, java.util.List.of(), null, null);
 		}
 
 		public Request(String id, String action, String api, long issued, String nonce, String codeSha256, long uses, long notAfter, String label,
 					   long invite, String uuid, java.util.List<String> show) {
-			this(id, action, api, issued, nonce, codeSha256, uses, notAfter, label, invite, uuid, show, null);
+			this(id, action, api, issued, nonce, codeSha256, uses, notAfter, label, invite, uuid, show, null, null);
+		}
+
+		public Request(String id, String action, String api, long issued, String nonce, String codeSha256, long uses, long notAfter, String label,
+					   long invite, String uuid, java.util.List<String> show, Boolean listed) {
+			this(id, action, api, issued, nonce, codeSha256, uses, notAfter, label, invite, uuid, show, listed, null);
 		}
 	}
 
@@ -82,11 +87,12 @@ public final class Invites {
 	 * at another), {@code issued}, {@code nonce}, then what the action needs, in this order: {@code code-sha256 uses
 	 * not-after label} (create), {@code invite} (revoke, revoke-all), {@code uuid} (revoke-grant, restore-grant), {@code show}
 	 * (show: a sorted comma list of {@code changelog} and {@code repo}, empty for nothing), {@code listed} (listed: {@code yes}
-	 * or {@code no}, whether the addon shows in the Library or only to players a code let in).
+	 * or {@code no}, whether the addon shows in the Library or only to players a code let in), {@code dashboard} (dashboard:
+	 * {@code on} or {@code off}, whether its owner may manage it from the website). {@code log} reads what was done.
 	 */
 	public static byte[] bytes(Request r) {
 		need(ID.matcher(r.id()).matches(), "not a mod id");
-		need(java.util.List.of("create", "list", "revoke", "revoke-all", "grants", "revoke-grant", "restore-grant", "show", "listed").contains(r.action()), "not an invite action");
+		need(java.util.List.of("create", "list", "revoke", "revoke-all", "grants", "revoke-grant", "restore-grant", "show", "listed", "dashboard", "log").contains(r.action()), "not an invite action");
 		need(r.api() != null && r.api().matches("https?://[a-z0-9.-]{1,253}(:\\d{1,5})?"), "not an API origin");
 		need(r.issued() > 0, "issued isn't a time");
 		need(NONCE.matcher(r.nonce()).matches(), "not a nonce");
@@ -119,6 +125,10 @@ public final class Invites {
 			case "listed" -> {
 				need(r.listed() != null, "listed is yes or no");
 				s.append("listed=").append(r.listed() ? "yes" : "no").append('\n');
+			}
+			case "dashboard" -> {
+				need(r.dashboard() != null, "dashboard is on or off");
+				s.append("dashboard=").append(r.dashboard() ? "on" : "off").append('\n');
 			}
 			default -> {
 			}
