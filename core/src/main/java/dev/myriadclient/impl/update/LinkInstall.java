@@ -30,10 +30,17 @@ import java.util.function.Predicate;
 public final class LinkInstall {
 	/** What a link offers, downloaded and checked, waiting for the player's yes. */
 	public record Offer(String id, String name, String version, String from, @Nullable String keyId, String fileName, byte[] jar, @Nullable String token,
-		@Nullable Library library) {
+		@Nullable Library library, @Nullable Kept kept) {
 		public boolean signed() {
 			return keyId != null;
 		}
+	}
+
+	/**
+	 * An invite-only addon as it's kept: the jar sealed for this player and the lease that opens it. An offer with one
+	 * is never written to the mods folder; Myriad loads it from memory.
+	 */
+	public record Kept(byte[] sealed, String lease) {
 	}
 
 	/** How the Myriad Library vouches for an offer from it: Verified (built from its public source) or Reviewed. */
@@ -100,7 +107,7 @@ public final class LinkInstall {
 		if (Files.exists(mods.resolve(r.asset().name()))) throw fail("a file named " + r.asset().name() + " is already in mods");
 		// The token is kept for its updates only if they come from where it was given for.
 		String kept = token != null && sameSource(meta, source) ? token : null;
-		return new Offer(id, name.equals("unknown") ? id : name, r.version(), source.describe(), signer == null ? null : signer.id(), r.asset().name(), got.jar(), kept, null);
+		return new Offer(id, name.equals("unknown") ? id : name, r.version(), source.describe(), signer == null ? null : signer.id(), r.asset().name(), got.jar(), kept, null, null);
 	}
 
 	/** Whether the jar's own update source ({@code custom.myriad.updates}, or its sources link) is at {@code link}'s origin. */

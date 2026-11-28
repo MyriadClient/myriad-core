@@ -177,6 +177,18 @@ final class UpdateInstaller {
 		hook();
 	}
 
+	/** Deletes what {@code updates/old} keeps of {@code id} (its last replaced or removed jar). */
+	void forgetOld(String id) {
+		Path keep = dir.resolve("old").resolve(id);
+		if (!Names.isId(id) || !Files.isDirectory(keep)) return;
+		try (Stream<Path> s = Files.list(keep)) {
+			for (Path f : s.toList()) Files.deleteIfExists(f);
+			Files.deleteIfExists(keep);
+		} catch (IOException e) {
+			LOG.warn("Couldn't clear {}", keep, e);
+		}
+	}
+
 	/** Keeps {@code id} after all. */
 	synchronized void keep(String id) {
 		if (removing.remove(id) != null) save();

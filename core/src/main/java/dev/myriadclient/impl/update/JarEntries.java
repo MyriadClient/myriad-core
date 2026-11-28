@@ -21,11 +21,11 @@ import java.util.zip.Inflater;
  * aren't plain paths, encrypted, multi-disk or ZIP64 archives, entries outside the archive. So what's checked before an
  * update goes in is what will load.
  */
-final class JarEntries {
+public final class JarEntries {
 	private static final int EOCD = 0x06054b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50, ZIP64_LOCATOR = 0x07064b50;
 	private static final int MAX_ENTRIES = 65_534;
 
-	record Entry(String name, int method, long compressedSize, long size, long crc, long dataStart) {
+	public record Entry(String name, int method, long compressedSize, long size, long crc, long dataStart) {
 	}
 
 	private final byte[] zip;
@@ -38,18 +38,18 @@ final class JarEntries {
 	}
 
 	/** The jar's entries, or an IOException saying why it isn't a jar this can vouch for. */
-	static JarEntries read(byte[] zip) throws IOException {
+	public static JarEntries read(byte[] zip) throws IOException {
 		JarEntries j = new JarEntries(zip);
 		j.parse();
 		return j;
 	}
 
-	Map<String, Entry> entries() {
+	public Map<String, Entry> entries() {
 		return entries;
 	}
 
 	/** Entry {@code name}'s content, or null when there's no such entry; refused when it's larger than {@code max}. */
-	byte @Nullable [] content(String name, int max) throws IOException {
+	public byte @Nullable [] content(String name, int max) throws IOException {
 		Entry e = entries.get(name);
 		if (e == null) return null;
 		if (e.size() > max) throw new IOException(name + " is too large");
@@ -66,7 +66,8 @@ final class JarEntries {
 				byte[] chunk = new byte[8192];
 				while (!inf.finished()) {
 					int n = inf.inflate(chunk);
-					if (n == 0 && (inf.needsInput() || inf.needsDictionary())) throw new IOException(name + " is cut short");
+					// (An empty entry inflates to nothing and is finished at once: that isn't one cut short.)
+					if (n == 0 && !inf.finished() && (inf.needsInput() || inf.needsDictionary())) throw new IOException(name + " is cut short");
 					o.write(chunk, 0, n);
 					if (o.size() > e.size()) throw new IOException(name + " is larger than it says");
 				}

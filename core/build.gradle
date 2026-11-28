@@ -40,6 +40,9 @@ test {
 	// The harness's server sets the client's slots straight away rather than sending packets, which the inventory
 	// ledger would take for the client's own changes: it only watches here.
 	systemProperty "myriad.ledger", "shadow"
+	// Core's classes and resources are one mod, as in its jar: Fabric makes core's language adapter (which loads
+	// invite-only addons from memory) while it sets mods up, before classes outside a mod's own paths can be loaded.
+	systemProperty "fabric.classPathGroups", (sourceSets.main.output.classesDirs.files + [sourceSets.main.output.resourcesDir]).join(File.pathSeparator)
 	testLogging {
 		events "passed", "skipped", "failed"
 		exceptionFormat = "full"

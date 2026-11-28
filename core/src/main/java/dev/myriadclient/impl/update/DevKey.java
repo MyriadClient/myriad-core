@@ -23,14 +23,14 @@ import java.util.List;
  *
  * @param raw the key's 32 bytes
  */
-record DevKey(byte[] raw) {
+public record DevKey(byte[] raw) {
 	static final String PREFIX = "ed25519:";
 	/** At most this many keys are read from one jar or feed. */
 	static final int MAX_KEYS = 8;
 	/** ASN.1 for an Ed25519 SubjectPublicKeyInfo, before the key's 32 bytes. */
 	private static final byte[] X509_PREFIX = HexFormat.of().parseHex("302a300506032b6570032100");
 
-	DevKey {
+	public DevKey {
 		if (raw.length != 32) throw new IllegalArgumentException("an Ed25519 key is 32 bytes");
 		raw = raw.clone();
 	}
@@ -41,7 +41,7 @@ record DevKey(byte[] raw) {
 	}
 
 	/** The key from {@code ed25519:<base64url>}, or null when it isn't one. */
-	static @Nullable DevKey parse(@Nullable String text) {
+	public static @Nullable DevKey parse(@Nullable String text) {
 		if (text == null || !text.startsWith(PREFIX)) return null;
 		try {
 			byte[] raw = Base64.getUrlDecoder().decode(text.substring(PREFIX.length()));
@@ -67,12 +67,12 @@ record DevKey(byte[] raw) {
 	}
 
 	/** {@code ed25519:<base64url>}, as it's written in a {@code fabric.mod.json}. */
-	String text() {
+	public String text() {
 		return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
 	}
 
 	/** The first 8 bytes of the key's SHA-256 in hex: how a signature names its key, and how it's shown. */
-	String id() {
+	public String id() {
 		try {
 			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw), 0, 8);
 		} catch (NoSuchAlgorithmException e) {

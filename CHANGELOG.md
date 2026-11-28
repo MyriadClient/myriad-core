@@ -17,6 +17,51 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## Unreleased
+
+Invite-only Library addons are no longer a jar in your mods folder: they're kept sealed for your account and loaded
+from memory. No API changes.
+
+### Invite-only addons
+
+- **Kept sealed, loaded from memory.** An invite-only addon is downloaded encrypted for your account and kept in
+  `myriad/library/private/`, never in `mods`. Myriad opens it in memory when the game starts and hands it to Fabric as
+  a mod like any other, so its mixins, entrypoints and assets work as before and it shows in Mod Menu and crash reports.
+- **Leases.** A sealed addon opens with a lease from the Library: signed, good for a week, tied to your sign-in, and
+  renewed every time the game starts online. With no network the addon keeps loading for that week. When its
+  developer takes your access away, it stops loading at your next online start (within the week if you stay offline).
+- **Clock check.** Changing the computer's clock doesn't extend a lease: a clock that's been set back leaves the addon
+  out until it's right (starting online once can clear it). Starting online waits at most 4 seconds in all for the
+  Library.
+- **A paused listing isn't a revoke.** While a listing is paused, invite-only addons keep loading on their current
+  lease (a week at most) instead of being dropped.
+- **When it can't load, the game starts without it** and its card says why (the lease ran out, you're signed out, your
+  access ended, the clock is behind, the file is damaged, or the addon uses something that only works from a file). Nothing else is affected.
+- **Installed by an older Myriad?** An invite-only addon still sitting in `mods` moves out on its own the next time the
+  Library is read while you're signed in: it's fetched sealed, and its jar leaves `mods` when you quit.
+- This keeps the plain jar off your disk and makes invites count. It isn't copy protection, and doesn't try to be:
+  what runs on your computer can be taken apart by someone determined.
+
+### For addon developers
+
+- An invite-only addon can't bundle other mods, bring a language adapter or native libraries, or be a multi-release
+  jar: those need a file, or need Fabric to find the mod itself. The Library's review says so before a release is
+  listed, and core refuses such a jar with the reason. Everything else works as in any addon, access wideners
+  included (one that's missing or unreadable leaves only that addon out, rather than stopping the game as Fabric would).
+- Requires Myriad's API to serve sealed releases: older cores can no longer install or update invite-only addons and
+  say "update Myriad".
+
+### Internals
+
+- Core declares a Fabric language adapter (`myriad-memory`). It adapts no language: Fabric makes it at the one moment
+  a mod can still be added so that Fabric itself reads its entrypoints, access wideners and mixins. Dev console:
+  `crashreport [class]` writes a crash report without crashing, `modifiers class member` logs how a member is declared
+  at run time.
+- Invite-only addons load only on Fabric Loader 0.20.x, the versions the loading was checked with; a later loader
+  leaves them out with "update Myriad" rather than half-loading them.
+- Jars with an empty file in them were misread as cut short by the strict jar reader (only `fabric.mod.json` was ever
+  read through it before); fixed.
+
 ## 2.12.0
 
 The Addons window is one list: what you have and what the Library offers, found by one search. No API changes.

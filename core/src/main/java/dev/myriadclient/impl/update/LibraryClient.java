@@ -45,12 +45,7 @@ final class LibraryClient {
 
 	/** Myriad's root keys; with {@code -Dmyriad.dev}, also a test key from {@code -Dmyriad.library.testRoot}. */
 	static List<DevKey> roots() {
-		List<DevKey> out = new ArrayList<>(RootKeys.ALL);
-		if (Boolean.getBoolean("myriad.dev")) {
-			DevKey test = DevKey.parse(System.getProperty("myriad.library.testRoot"));
-			if (test != null) out.add(test);
-		}
-		return out;
+		return RootKeys.trusted();
 	}
 
 	synchronized LibraryIndex.@Nullable Index index() {

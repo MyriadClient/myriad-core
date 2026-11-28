@@ -8,6 +8,7 @@ import dev.myriadclient.api.event.events.ScreenOpenEvent;
 import dev.myriadclient.api.event.events.WorldEvent;
 import dev.myriadclient.api.service.Notifications;
 import dev.myriadclient.api.util.Async;
+import dev.myriadclient.impl.loader.MemoryAddons;
 import dev.myriadclient.impl.ui.UiScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.Version;
@@ -89,6 +90,8 @@ public final class UpdateManager {
 	/** Newer releases for another Minecraft already said ("id message"), kept in the config so each is said once. */
 	private final Set<String> noted = ConcurrentHashMap.newKeySet();
 	private volatile boolean checking;
+	/** Invite-only addons: kept sealed, loaded from memory, leased. */
+	private final PrivateAddons privates;
 
 	public UpdateManager(Path root) {
 		this.installer = new UpdateInstaller(root.resolve("updates"));
@@ -96,6 +99,39 @@ public final class UpdateManager {
 		this.library = new LibraryClient(root.resolve("updates"));
 		this.auto = new AutoUpdates(root.resolve("updates"));
 		this.account = new LibraryAccount(root);
+		this.privates = new PrivateAddons(account, library, installer, new PrivateAddons.Host() {
+			@Override
+			public void toast(String title, String message, Notifications.Level level) {
+				UpdateManager.this.toast(title, message, level);
+			}
+
+			@Override
+			public String name(String id) {
+				return UpdateManager.name(id);
+			}
+
+			@Override
+			public @Nullable String jarHash(Addon a) {
+				return UpdateManager.this.jarHash(a);
+			}
+
+			@Override
+			public void forget(String id) {
+				UpdateManager.this.forget(id);
+			}
+
+			@Override
+			public @Nullable String libraryProblem(LibraryIndex.Entry entry, LibraryIndex.Offered offered, byte[] jar) {
+				try {
+					// Kept stands in for the sealed copy: the jar is never a file in mods, so the folder's rules don't apply.
+					LibraryInstall.offer(entry, offered, jar, new LinkInstall.Kept(new byte[0], ""), minecraftVersion(), coreVersionAfterUpdates(),
+						otherAddons(entry.listing().id()), x -> false, modsFolder());
+					return null;
+				} catch (RuntimeException ex) {
+					return reasonOf(ex);
+				}
+			}
+		});
 	}
 
 	/** The player's Myriad account, for invite-only Library addons. */
@@ -110,7 +146,7 @@ public final class UpdateManager {
 	 * listing, Myriad's root keys for core, or keys its jar lists), and it runs from a jar that can be replaced.
 	 */
 	public boolean canAutoUpdate(Addon a) {
-		return jarOf(a) != null && (library.pinned(a.id()) || !trustedKeys(a).isEmpty());
+		return (jarOf(a) != null || inMemory(a.id())) && (library.pinned(a.id()) || !trustedKeys(a).isEmpty());
 	}
 
 	/** Whether updating {@code id} waits on signing in: an invite-only Library addon while the account is signed out. */
@@ -133,19 +169,27 @@ public final class UpdateManager {
 		if (on && s != null && s.kind() == Kind.AVAILABLE && !needsSignIn(a.id())) update(a.id(), true);
 	}
 
-	/** Whether {@code a} can be removed here: not core, and loaded from a jar in the mods folder. */
+	/** Whether {@code a} can be removed here: not core, and loaded from a jar in the mods folder or (invite-only) from memory. */
 	public boolean removable(Addon a) {
-		return !a.isCore() && jarOf(a) != null;
+		return !a.isCore() && (jarOf(a) != null || inMemory(a.id()));
 	}
 
-	/** Whether {@code id} is removed when the game exits. */
+	/** Whether {@code id} is removed when the game exits (or, loaded from memory, cleared out at the next start). */
 	public boolean removing(String id) {
-		return installer.removing(id);
+		return (installer.removing(id) && !privates.moving(id)) || privates.removing(id);
 	}
 
 	/** Removes {@code a} when the game exits (its jar goes to myriad/updates/old). Core can't be removed. */
 	public void remove(Addon a) throws IOException {
 		if (a.isCore()) throw new IOException("Myriad itself can't be removed here");
+		if (inMemory(a.id())) {
+			// Nothing in mods to move: its sealed copy is marked, and cleared out before anything loads next time.
+			privates.setRemoving(a.id(), a.name());
+			releases.remove(a.id());
+			states.remove(a.id());
+			LOG.info("{} {} is removed at the next start", a.id(), a.version());
+			return;
+		}
 		Path jar = jarOf(a);
 		if (jar == null) throw new IOException("it isn't running from a jar in the mods folder");
 		installer.remove(a.id(), a.name(), a.version(), jar);
@@ -157,6 +201,47 @@ public final class UpdateManager {
 	/** Keeps {@code id} after all. */
 	public void keep(String id) {
 		installer.keep(id);
+		try {
+			privates.setRemoving(id, null);
+		} catch (IOException e) {
+			LOG.warn("Couldn't keep {}: {}", id, e.toString());
+		}
+	}
+
+	// ---- invite-only addons, kept sealed and loaded from memory (PrivateAddons) --------------------------------------
+
+	/** Whether {@code id} was loaded from memory this launch (an invite-only addon; see {@link MemoryAddons}). */
+	public static boolean inMemory(String id) {
+		return PrivateAddons.inMemory(id);
+	}
+
+	/** Why the invite-only addon {@code id}, kept here, didn't load this launch; null when it did or isn't kept. */
+	public @Nullable String notLoaded(String id) {
+		return MemoryAddons.problems().get(id);
+	}
+
+	/** Every invite-only addon kept here that didn't load, with why. */
+	public Map<String, String> notLoaded() {
+		return MemoryAddons.problems();
+	}
+
+	/** Deletes the sealed copy of {@code id}, an invite-only addon that isn't loaded, now. */
+	public void removeKept(String id) throws IOException {
+		privates.removeKept(id);
+	}
+
+	/** Asks for a new lease on every invite-only addon kept here (see {@link PrivateAddons#renewLeases}). */
+	public void renewLeases() {
+		privates.renewLeases();
+	}
+
+	/** {@code id} is gone: its Library pin, saved token and auto update go with it. */
+	private void forget(String id) {
+		library.unpin(id);
+		tokens.set(id, null);
+		auto.set(id, false);
+		releases.remove(id);
+		states.remove(id);
 	}
 
 	/** The loaded addons that need {@code a} (their fabric.mod.json depends on it), by name. */
@@ -223,6 +308,8 @@ public final class UpdateManager {
 		for (Addon a : Myriad.addons()) {
 			Path jar = jarOf(a);
 			if (jar != null) installed.put(a.id(), new UpdateInstaller.Installed(a.version(), jar));
+			// Loaded from memory: installed all the same (there's no jar; nothing here ever moves this path).
+			else if (inMemory(a.id())) installed.put(a.id(), new UpdateInstaller.Installed(a.version(), PrivateAddons.placeOf(a.id())));
 		}
 		UpdateInstaller.Outcome o = installer.reconcile(installed);
 		if (!o.installed().isEmpty()) {
@@ -233,15 +320,18 @@ public final class UpdateManager {
 			String names = String.join(", ", o.added().stream().map(p -> name(p.id()) + " " + p.version()).toList());
 			toast("Installed", names, Notifications.Level.SUCCESS);
 		}
-		if (!o.removed().isEmpty()) {
-			toast("Removed", String.join(", ", o.removed().stream().map(UpdateInstaller.Removal::name).toList()), Notifications.Level.SUCCESS);
+		// An invite-only addon whose old jar left the mods folder is still installed (loaded from memory): not a removal.
+		List<UpdateInstaller.Removal> removed = o.removed().stream().filter(r -> !MemoryAddons.loaded().containsKey(r.id())).toList();
+		if (!removed.isEmpty()) {
+			toast("Removed", String.join(", ", removed.stream().map(UpdateInstaller.Removal::name).toList()), Notifications.Level.SUCCESS);
 			// Nothing left to update: its Library pin, saved token and auto update go with it.
-			for (UpdateInstaller.Removal r : o.removed()) {
+			for (UpdateInstaller.Removal r : removed) {
 				library.unpin(r.id());
 				tokens.set(r.id(), null);
 				auto.set(r.id(), false);
 			}
 		}
+		privates.started();
 		for (UpdateInstaller.Pending p : o.stillWaiting()) {
 			states.put(p.id(), new State(Kind.STAGED, p.version(), null, "Couldn't be installed last time; trying again when you quit"));
 			toast("Update not installed", name(p.id()) + " " + p.version() + " couldn't be installed. Trying again when you quit; "
@@ -249,6 +339,7 @@ public final class UpdateManager {
 		}
 		events.listen(GameReadyEvent.class, e -> {
 			if (checkEnabled) check(false);
+			renewLeases();
 		});
 		// With auto update on for something, a long session checks again every few hours.
 		java.util.concurrent.ScheduledExecutorService timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -258,7 +349,10 @@ public final class UpdateManager {
 		});
 		timer.scheduleAtFixedRate(() -> Async.onRenderThread(() -> {
 			if (checkEnabled && auto.any()) check(false);
+			renewLeases();
 		}), AUTO_CHECK_HOURS, AUTO_CHECK_HOURS, java.util.concurrent.TimeUnit.HOURS);
+		// Invite-only addons' latest-seen time follows play time too (see MemoryAddons).
+		if (!MemoryAddons.loaded().isEmpty()) timer.scheduleAtFixedRate(privates::markSeen, 1, 1, java.util.concurrent.TimeUnit.MINUTES);
 		events.listen(ScreenOpenEvent.class, e -> {
 			if (e.screen() instanceof UiScreen) flushToasts();
 		});
@@ -295,6 +389,7 @@ public final class UpdateManager {
 		library.refresh().handle((index, err) -> {
 			Async.onRenderThread(() -> {
 				checking = false;
+				privates.moveOutOfMods();
 				checkNow(manual);
 			});
 			return null;
@@ -314,7 +409,11 @@ public final class UpdateManager {
 			}
 			State s = states.get(a.id());
 			if (s != null && (s.kind() == Kind.DOWNLOADING || s.kind() == Kind.STAGED)) continue;
-			if (jarOf(a) == null) {
+			if (inMemory(a.id()) && !library.pinned(a.id())) {
+				states.put(a.id(), new State(Kind.NO_SOURCE, null, null, "Not checked: it's invite-only and updates only through the Myriad Library"));
+				continue;
+			}
+			if (jarOf(a) == null && !inMemory(a.id())) {
 				states.put(a.id(), new State(Kind.DEV_BUILD, null, null, "Running from a dev build; updates are off"));
 				continue;
 			}
@@ -424,7 +523,12 @@ public final class UpdateManager {
 			LibraryIndex.Entry e = index == null ? null : index.entry(offer.id());
 			if (e == null || index.stale() || !offers(e, offer.version(), offer.jar())) throw new IOException("the Myriad Library no longer offers this release");
 		}
-		LinkInstall.install(offer, modsFolder());
+		// An invite-only addon is kept sealed, outside mods, and loaded from memory; anything else is a jar in mods.
+		if (offer.kept() != null) {
+			privates.keep(offer.id(), offer.version(), offer.kept());
+		} else {
+			LinkInstall.install(offer, modsFolder());
+		}
 		installer.added(offer.id(), offer.version());
 		if (offer.token() != null) tokens.set(offer.id(), offer.token());
 		if (offer.library() != null) library.pin(offer.id());
@@ -576,12 +680,14 @@ public final class UpdateManager {
 		LibraryIndex.Index index = library.index();
 		if (index == null) return List.of();
 		Version mc = minecraftVersion();
+		Map<String, String> kept = privates.kept();
 		List<LibraryAddon> out = new ArrayList<>();
 		for (LibraryIndex.Entry e : index.entries()) {
 			LibraryIndex.Offered here = LibraryInstall.forMinecraft(e, mc);
 			LibraryIndex.Offered newest = e.versions().isEmpty() ? null : e.versions().getFirst();
 			String key = e.listing().keys().isEmpty() ? null : e.listing().keys().getFirst().id();
-			boolean installed = FabricLoader.getInstance().isModLoaded(e.listing().id()) || addon(e.listing().id()) != null || installer.pendingAdded(e.listing().id());
+			boolean installed = FabricLoader.getInstance().isModLoaded(e.listing().id()) || addon(e.listing().id()) != null || installer.pendingAdded(e.listing().id())
+				|| kept.containsKey(e.listing().id());
 			out.add(new LibraryAddon(e.listing().id(), e.name(), e.description(), e.author(), e.repo(), e.verified(), here == null ? null : here.version().version(),
 				here == null ? null : here.minecraft(), here == null && newest != null ? newest.version().version() + " for Minecraft " + newest.minecraft() : null, installed, key,
 				e.moduleCount(), e.detailsSha(), e.iconSha(), e.invite(), e.invite() && account.grants().contains(e.listing().id())));
@@ -598,7 +704,8 @@ public final class UpdateManager {
 		LibraryIndex.Offered o = LibraryInstall.forMinecraft(e, minecraftVersion());
 		if (o == null) return CompletableFuture.failedFuture(new IOException("it has no release for Minecraft " + minecraftVersion().getFriendlyString()));
 		return LibraryInstall.look(index, e, o, minecraftVersion(), coreVersionAfterUpdates(), otherAddons(""),
-			x -> FabricLoader.getInstance().isModLoaded(x) || addon(x) != null || installer.pendingAdded(x), modsFolder(), e.invite() ? account.token() : null);
+			x -> FabricLoader.getInstance().isModLoaded(x) || addon(x) != null || installer.pendingAdded(x) || privates.kept().containsKey(x), modsFolder(),
+			e.invite() ? account.token() : null);
 	}
 
 	/** How the Library vouches for {@code a}'s installed jar (exactly that jar, by its hash), or null. */
@@ -614,6 +721,8 @@ public final class UpdateManager {
 
 	/** The player's choice: {@code id} updates from its own source again, not only through the Library. */
 	public void unpinFromLibrary(String id) {
+		// Loaded from memory, it has no other source to update from: its jar is only ever handed out by the Library.
+		if (inMemory(id)) return;
 		library.unpin(id);
 		fromLibrary.remove(id);
 		releases.remove(id);
@@ -621,6 +730,9 @@ public final class UpdateManager {
 	}
 
 	private @Nullable String jarHash(Addon a) {
+		// Loaded from memory: the hash its lease named, which the opened jar was checked against.
+		MemoryAddons.Loaded memory = MemoryAddons.loaded().get(a.id());
+		if (memory != null) return memory.sha256();
 		Path jar = jarOf(a);
 		if (jar == null) return null;
 		try {
@@ -665,7 +777,8 @@ public final class UpdateManager {
 		State s = states.get(id);
 		Addon addon = addon(id);
 		Path jar = addon == null ? null : jarOf(addon);
-		if (r == null || r.asset() == null || s == null || jar == null || (s.kind() != Kind.AVAILABLE && s.kind() != Kind.FAILED) || installer.removing(id)) {
+		boolean memory = inMemory(id);
+		if (r == null || r.asset() == null || s == null || (jar == null && !memory) || (s.kind() != Kind.AVAILABLE && s.kind() != Kind.FAILED) || removing(id) || privates.moving(id)) {
 			return CompletableFuture.completedFuture(null);
 		}
 		states.put(id, new State(Kind.DOWNLOADING, r.version(), r.url(), null));
@@ -687,7 +800,18 @@ public final class UpdateManager {
 				return CompletableFuture.completedFuture(null);
 			}
 		}
-		return download(id, r, token, origin).thenAccept(got -> {
+		if (memory && !invite) {
+			states.put(id, new State(Kind.FAILED, r.version(), r.url(), "it's loaded from memory and only updates through the Myriad Library"));
+			return CompletableFuture.completedFuture(null);
+		}
+		// Invite-only: the new release comes sealed, is opened in memory for the same checks as any update, and only
+		// its sealed copy is kept. Nothing is staged; it loads at the next start.
+		String session = token;
+		CompletableFuture<PrivateInstall.Got> sealed = !invite ? null
+			: PrivateInstall.fetch(id, r.version(), r.asset().size(), r.asset().sha256() == null ? "" : r.asset().sha256(), session, LibraryClient.roots());
+		CompletableFuture<Downloaded> fetched = sealed == null ? download(id, r, token, origin)
+			: sealed.thenApply(got -> new Downloaded(got.jar(), r.asset().size(), r.asset().sha256(), r.asset().signatures()));
+		return fetched.thenAccept(got -> {
 			Verified v = verify(id, r.version(), got, trusted, addon.isCore(), others, minecraftVersion(), core);
 			if (v.problem() != null) throw new CompletionException(new IOException(v.problem()));
 			if (viaLibrary) {
@@ -695,6 +819,18 @@ public final class UpdateManager {
 				// installed jar, the listing and the new jar all name.
 				String why = libraryKeyRule(id, v.signer(), got.jar(), r, others, core);
 				if (why != null) throw new CompletionException(new IOException(why));
+			}
+			if (sealed != null) {
+				try {
+					privates.keepUpdate(addon, r.version(), sealed.join().kept(), jar);
+					installer.added(id, r.version());
+				} catch (IOException e) {
+					throw new CompletionException(new IOException("couldn't save it: " + e.getMessage(), e));
+				}
+				states.put(id, new State(Kind.STAGED, r.version(), r.url(), null));
+				LOG.info("Kept {} {} sealed (signed by key {}); it loads at the next start", id, r.version(), v.signer() == null ? "none" : v.signer().id());
+				Async.onRenderThread(() -> toast(automatic ? "Auto update" : "Update ready", name(id) + " " + r.version() + " loads at the next start", Notifications.Level.SUCCESS));
+				return;
 			}
 			try {
 				installer.stage(id, r.version(), UpdateInstaller.installName(id, addon.version(), r.version(), jar.getFileName().toString()), got.jar(), jar);
@@ -725,6 +861,7 @@ public final class UpdateManager {
 			}
 			case "HTTP 403" -> "your access to it was taken away; ask its developer for a new code";
 			case "HTTP 404" -> "this release isn't available any more";
+			case "HTTP 410" -> "this Myriad is too old to fetch it; update Myriad first";
 			default -> why;
 		};
 	}

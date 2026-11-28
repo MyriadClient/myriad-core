@@ -9,10 +9,20 @@ import java.util.List;
  * and only then signed (see {@code tools/sign-release}). A root key changes only through a core update signed by the
  * old one, so core's own {@code fabric.mod.json} lists these same keys (a test holds the two together).
  */
-final class RootKeys {
-	static final List<DevKey> ALL = List.of(
+public final class RootKeys {
+	public static final List<DevKey> ALL = List.of(
 			key("ed25519:nCz3FbS30fsLg-MkX2de8AOrACc3xUYYo_RYAwpvRww"), // primary
 			key("ed25519:50gMky_GrJ-mjBAlIKuWDURAFNzJYrBXzOUEuFG5RcI")); // backup
+
+	/** The root keys; with {@code -Dmyriad.dev}, also a test key from {@code -Dmyriad.library.testRoot}. */
+	public static List<DevKey> trusted() {
+		List<DevKey> out = new java.util.ArrayList<>(ALL);
+		if (Boolean.getBoolean("myriad.dev")) {
+			DevKey test = DevKey.parse(System.getProperty("myriad.library.testRoot"));
+			if (test != null) out.add(test);
+		}
+		return out;
+	}
 
 	private static DevKey key(String text) {
 		DevKey k = DevKey.parse(text);

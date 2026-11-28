@@ -34,33 +34,46 @@ final class LibraryInstall {
 		LibraryStatements.Version v = offered.version();
 		URI url = URI.create(offered.url());
 		if (entry.invite() && session == null) return CompletableFuture.failedFuture(new IOException("it's invite-only: sign in with Minecraft and redeem your code first"));
-		// An invite-only jar comes from Myriad's API with the session (sent to the API's own address only).
-		return Fetch.bytes(url, v.size(), entry.invite() ? session : null, "application/octet-stream").thenApply(jar -> {
-			String why = JarCheck.verifyDownload(jar, v.size(), v.sha256());
-			if (why != null) throw LinkInstall.fail(why);
-			JsonObject meta = LinkInstall.modJson(jar);
-			String id = LinkInstall.string(meta, "id"), name = LinkInstall.string(meta, "name");
-			if (!id.equals(entry.listing().id()) || !id.equals(v.id())) throw LinkInstall.fail("the jar isn't the listed addon");
-			if (!LinkInstall.isMyriadAddon(meta)) throw LinkInstall.fail(id + " isn't a Myriad addon");
-			if (installed.test(id)) throw LinkInstall.fail(id + " is already installed");
-			Set<String> provides = new LinkedHashSet<>();
-			JarCheck.provided(meta, provides);
-			provides.remove(id); // provided() counts the mod's own id too; a listing names only the others
-			if (!new TreeSet<>(provides).equals(new TreeSet<>(entry.listing().provides()))) throw LinkInstall.fail("the jar provides something its listing doesn't say");
-			for (String p : provides) if (installed.test(p)) throw LinkInstall.fail("it would stand in for " + p + ", which you already have");
-			JarCheck.Checked checked = JarCheck.check(jar, id, v.version(), minecraft, core, myriadIds);
-			if (checked.problem() != null) throw LinkInstall.fail(checked.problem());
-			List<DevKey> keys = new ArrayList<>(entry.listing().keys());
-			keys.retainAll(checked.keys());
-			DevKey signer = SignatureCheck.signerByLabel(ReleaseStatement.of(id, v.version(), jar, JarCheck.sha256(jar)).bytes(), offered.developer(), keys);
-			if (signer == null) throw LinkInstall.fail("it isn't signed by a developer key both its listing and its jar name");
-			String fileName = fileName(entry, offered);
+		// An invite-only jar comes from Myriad's API sealed for this player, with the session (sent to the API's own
+		// address only), and is opened in memory: what's checked below is the jar itself, what's kept is the sealed copy.
+		if (entry.invite()) {
+			return PrivateInstall.fetch(v.id(), v.version(), v.size(), v.sha256(), session, LibraryClient.roots())
+				.thenApply(got -> offer(entry, offered, got.jar(), got.kept(), minecraft, core, myriadIds, installed, mods));
+		}
+		return Fetch.bytes(url, v.size(), null, "application/octet-stream").thenApply(jar -> offer(entry, offered, jar, null, minecraft, core, myriadIds, installed, mods));
+	}
+
+	/** Every check a Library jar passes before it's offered; {@code kept}: its sealed form, when it's invite-only. */
+	static LinkInstall.Offer offer(LibraryIndex.Entry entry, LibraryIndex.Offered offered, byte[] jar, LinkInstall.@Nullable Kept kept, Version minecraft, Version core,
+		Set<String> myriadIds, Predicate<String> installed, Path mods) {
+		LibraryStatements.Version v = offered.version();
+		String why = JarCheck.verifyDownload(jar, v.size(), v.sha256());
+		if (why != null) throw LinkInstall.fail(why);
+		JsonObject meta = LinkInstall.modJson(jar);
+		String id = LinkInstall.string(meta, "id"), name = LinkInstall.string(meta, "name");
+		if (!id.equals(entry.listing().id()) || !id.equals(v.id())) throw LinkInstall.fail("the jar isn't the listed addon");
+		if (!LinkInstall.isMyriadAddon(meta)) throw LinkInstall.fail(id + " isn't a Myriad addon");
+		if (installed.test(id)) throw LinkInstall.fail(id + " is already installed");
+		Set<String> provides = new LinkedHashSet<>();
+		JarCheck.provided(meta, provides);
+		provides.remove(id); // provided() counts the mod's own id too; a listing names only the others
+		if (!new TreeSet<>(provides).equals(new TreeSet<>(entry.listing().provides()))) throw LinkInstall.fail("the jar provides something its listing doesn't say");
+		for (String p : provides) if (installed.test(p)) throw LinkInstall.fail("it would stand in for " + p + ", which you already have");
+		JarCheck.Checked checked = JarCheck.check(jar, id, v.version(), minecraft, core, myriadIds);
+		if (checked.problem() != null) throw LinkInstall.fail(checked.problem());
+		List<DevKey> keys = new ArrayList<>(entry.listing().keys());
+		keys.retainAll(checked.keys());
+		DevKey signer = SignatureCheck.signerByLabel(ReleaseStatement.of(id, v.version(), jar, JarCheck.sha256(jar)).bytes(), offered.developer(), keys);
+		if (signer == null) throw LinkInstall.fail("it isn't signed by a developer key both its listing and its jar name");
+		String fileName = fileName(entry, offered);
+		// An invite-only addon is never a file in mods: only one that will be is held to the folder's rules.
+		if (kept == null) {
 			if (Names.fileIn(mods, fileName) == null) throw LinkInstall.fail("its file name is odd");
 			if (Files.exists(mods.resolve(fileName))) throw LinkInstall.fail("a file named " + fileName + " is already in mods");
-			String shownName = LibraryIndex.clean(name, 64);
-			return new LinkInstall.Offer(id, name.equals("unknown") || shownName.isEmpty() ? entry.name() : shownName, v.version(), "the Myriad Library", signer.id(), fileName, jar, null,
-				entry.verified() ? LinkInstall.Library.VERIFIED : LinkInstall.Library.REVIEWED);
-		});
+		}
+		String shownName = LibraryIndex.clean(name, 64);
+		return new LinkInstall.Offer(id, name.equals("unknown") || shownName.isEmpty() ? entry.name() : shownName, v.version(), "the Myriad Library", signer.id(), fileName, jar, null,
+			entry.verified() ? LinkInstall.Library.VERIFIED : LinkInstall.Library.REVIEWED, kept);
 	}
 
 	/** The jar's file name: the release asset's, or for an invite-only release (whose address names no file) id-version.jar. */

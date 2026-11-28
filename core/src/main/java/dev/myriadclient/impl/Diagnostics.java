@@ -36,6 +36,10 @@ public final class Diagnostics {
 			sb.append('\n');
 		}
 
+		// Invite-only addons kept here that didn't load, and why (never a path or anything of the account's).
+		dev.myriadclient.impl.loader.MemoryAddons.problems().forEach((id, why) -> sb.append("  ").append(id).append("  NOT LOADED: ").append(why).append('\n'));
+		dev.myriadclient.impl.loader.MemoryAddons.loaded().keySet().forEach(id -> sb.append("  (").append(id).append(" is loaded from memory)\n"));
+
 		List<ModContainer> others = FabricLoader.getInstance().getAllMods().stream()
 			.filter(m -> m.getContainingMod().isEmpty())
 			.filter(m -> !BUILT_IN.contains(m.getMetadata().getId()) && !m.getMetadata().getId().startsWith("fabric-"))

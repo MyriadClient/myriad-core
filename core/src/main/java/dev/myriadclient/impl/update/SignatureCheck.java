@@ -13,22 +13,22 @@ import java.util.List;
  * only a label, never trusted), only the JDK's own provider is used (a provider another mod registers can't stand in),
  * and a signature whose S isn't reduced (a malleated copy of a valid one) is refused before the provider sees it.
  */
-final class SignatureCheck {
+public final class SignatureCheck {
 	static final String PROVIDER = "SunEC";
 	/** At most this many signatures are looked at on one release. */
-	static final int MAX_SIGNATURES = 8;
+	public static final int MAX_SIGNATURES = 8;
 	/** The order of Ed25519's base point. */
 	private static final BigInteger L = BigInteger.TWO.pow(252).add(new BigInteger("27742317777372353535851937790883648493"));
 
 	/** A signature as a feed carries it: the signing key's id (a label) and the 64 signature bytes in base64url. */
-	record Sig(String key, String sig) {
+	public record Sig(String key, String sig) {
 	}
 
 	private SignatureCheck() {
 	}
 
 	/** The trusted key that signed {@code message}, or null when none of {@code signatures} is a valid one by them. */
-	static @Nullable DevKey signer(byte[] message, List<Sig> signatures, List<DevKey> trusted) {
+	public static @Nullable DevKey signer(byte[] message, List<Sig> signatures, List<DevKey> trusted) {
 		int n = 0;
 		for (Sig s : signatures) {
 			if (++n > MAX_SIGNATURES) break;

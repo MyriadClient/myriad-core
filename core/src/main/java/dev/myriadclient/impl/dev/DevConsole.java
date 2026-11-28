@@ -92,6 +92,8 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * status                       log position, motion, rotation and state
  * echo text                    log the text (scripts use it to know they're done)
  * screenshot name              save screenshots/name.png (README pictures are taken this way)
+ * crashreport [class]          write a crash report without crashing, and log an error through that class
+ * modifiers class member       log how that field or method is declared at run time (after access wideners)
  * menu open|close              the Myriad menu; workspace 3 switches; panel myriad:theme opens a panel
  * hud myriad-essentials:fps     puts a HUD element on the HUD (at its default spot)
  * launcher [query]             the launcher with the query typed; wm launcher|layout|close|... runs a UI binding
@@ -456,6 +458,33 @@ public final class DevConsole implements DevSteps {
 					else if (mc.gui.screen() != null) mc.gui.setScreen(null);
 				}
 				case "echo" -> say("echo {}", line.substring(4).strip());
+				// "modifiers net.minecraft.client.Minecraft fps": how a class's member of that name is declared as the game
+				// runs (public once an access widener has opened it).
+				case "modifiers" -> {
+					try {
+						Class<?> c = Class.forName(a[1]);
+						for (java.lang.reflect.Field f : c.getDeclaredFields()) if (f.getName().equals(a[2])) say("modifiers {}.{}: {}", a[1], a[2], java.lang.reflect.Modifier.toString(f.getModifiers()));
+						for (java.lang.reflect.Method m : c.getDeclaredMethods()) if (m.getName().equals(a[2])) say("modifiers {}.{}(): {}", a[1], a[2], java.lang.reflect.Modifier.toString(m.getModifiers()));
+					} catch (ClassNotFoundException | LinkageError e) {
+						say("modifiers: no class {}", a[1]);
+					}
+				}
+				// "crashreport com.example.Addon": writes a crash report as the game would (crash-reports/dev-console.txt)
+				// without crashing, and logs an error whose stack names that class: how mods show up in both.
+				case "crashreport" -> {
+					Throwable t = new Throwable("Dev console crash report (the game didn't crash)");
+					if (a.length > 1) t.setStackTrace(new StackTraceElement[] {new StackTraceElement(a[1], "method", null, 1), t.getStackTrace()[0]});
+					java.nio.file.Path file = mc.gameDirectory.toPath().resolve("crash-reports").resolve("dev-console.txt");
+					try {
+						java.nio.file.Files.createDirectories(file.getParent());
+						java.nio.file.Files.writeString(file, net.minecraft.CrashReport.forThrowable(t, "Dev console").getFriendlyReport(net.minecraft.ReportType.CRASH));
+					} catch (java.io.IOException e) {
+						say("crash report not written: {}", e.toString());
+						return;
+					}
+					LOG.error("[dev] an error through that class, as the log shows it", t);
+					say("crash report written to {}", file);
+				}
 				// "camera front": first person, back or front, as F5 steps through.
 				case "camera" -> mc.options.setCameraType(switch (a[1]) {
 					case "back" -> CameraType.THIRD_PERSON_BACK;

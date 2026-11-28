@@ -116,6 +116,8 @@ public final class CoreCommands {
 						info(Component.literal(a.name() + " " + a.version()).withStyle(f)
 							.append(Component.literal("  " + Myriad.modules().ownedBy(a.id()).size() + " modules").withStyle(ChatFormatting.GRAY)));
 					}
+					dev.myriadclient.impl.loader.MemoryAddons.problems().forEach((id, why) ->
+						info(Component.literal(id + " isn't loaded: " + why).withStyle(ChatFormatting.RED)));
 					return SINGLE_SUCCESS;
 				});
 			}

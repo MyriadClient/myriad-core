@@ -398,9 +398,12 @@ final class LibraryIndex {
 		return out.codePointCount(0, out.length()) > max ? out.substring(0, out.offsetByCodePoints(0, max)).strip() : out;
 	}
 
-	/** Where an invite-only release downloads from: Myriad's API, which hands it only to accounts with a grant. */
+	/**
+	 * Where an invite-only release downloads from: Myriad's API, which hands it only to accounts with a grant, and only
+	 * sealed for that player (see {@link PrivateInstall}).
+	 */
 	static String privateUrl(String id, String version) {
-		return dev.myriadclient.impl.MyriadApi.API + "/v1/library/private/" + id + "/" + version;
+		return dev.myriadclient.impl.MyriadApi.API + "/v1/library/private/" + id + "/" + version + "/sealed";
 	}
 
 	/** Display text from {@code o}: see {@link #clean}. */

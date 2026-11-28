@@ -119,6 +119,13 @@ public final class AddonsPanel extends WidgetPanel {
 			content.add(new Label(updates.libraryAddons().isEmpty() ? "Nothing in the Library yet." : "You have everything the Library offers.").dim());
 		}
 		for (UpdateManager.LibraryAddon a : library) content.add(new LibraryCard(a).visible(() -> matches(a)));
+		// Invite-only addons kept here that didn't load and that the Library doesn't list (any more): said plainly, so
+		// nothing sits on disk unseen.
+		updates.notLoaded().forEach((id, why) -> {
+			if (library.stream().anyMatch(a -> a.id().equals(id))) return;
+			content.add(new Note(id + " (invite-only) isn't loaded: " + why + ".").error());
+			content.add(new Button("Remove what's kept of " + id, () -> removeKept(id, id)).quiet());
+		});
 		content.add(new Label(() -> "Nothing in the Library matches \"" + query.strip() + "\".").dim()
 			.visible(() -> !query.isBlank() && !library.isEmpty() && library.stream().noneMatch(this::matches)));
 
@@ -364,7 +371,7 @@ public final class AddonsPanel extends WidgetPanel {
 		@Override
 		protected Object bodyKey() {
 			return List.of(a, String.valueOf(libraryLooking), libraryNotes.getOrDefault(a.id(), ""), detailsIn,
-				updates.account().signedIn(), updates.account().busy());
+				updates.account().signedIn(), updates.account().busy(), String.valueOf(updates.notLoaded(a.id())));
 		}
 
 		@Override
@@ -405,6 +412,12 @@ public final class AddonsPanel extends WidgetPanel {
 
 			String note = libraryNotes.get(a.id());
 			if (note != null) body.add(note.startsWith("Can't") ? new Note(note).error() : new Note(note).color(() -> theme().green.argb()));
+			// Kept here (invite-only, sealed) but not loaded this launch: why, and a way to clear it out.
+			String notLoaded = updates.notLoaded(a.id());
+			if (notLoaded != null) {
+				body.add(new Note("Not loaded: " + notLoaded + ".").error());
+				body.add(new Button("Remove what's kept of it", () -> removeKept(a.id(), a.name())).quiet().tooltip("Deletes its sealed copy from myriad/library/private; nothing else is touched."));
+			}
 			// Invite-only and not yet granted: signing in, then the code, in place of Install.
 			if (a.invite() && !a.granted()) {
 				invitePrompt(body, a);
@@ -446,6 +459,18 @@ public final class AddonsPanel extends WidgetPanel {
 		signIn(id, null);
 	}
 
+	/** Deletes the sealed copy of an invite-only addon that isn't loaded. */
+	private void removeKept(String id, String name) {
+		try {
+			updates.removeKept(id);
+			libraryNotes.remove(id);
+			Myriad.notifications().toast("Removed", name).show();
+		} catch (java.io.IOException e) {
+			Myriad.notifications().toast("Can't remove " + name, e.getMessage()).level(dev.myriadclient.api.service.Notifications.Level.ERROR).show();
+		}
+		rebuild();
+	}
+
 	/** Signs in with Minecraft; {@code then} runs once signed in. */
 	private void signIn(String id, @Nullable Runnable then) {
 		var account = updates.account();
@@ -455,6 +480,8 @@ public final class AddonsPanel extends WidgetPanel {
 			if (err != null) libraryNotes.put(id, "Can't sign in: " + UpdateManager.reasonOf(err) + ".");
 			else {
 				Myriad.notifications().toast("Signed in", "Myriad knows you as " + account.name()).show();
+				// Invite-only addons kept here open only with a lease for this sign-in: asked for now.
+				updates.renewLeases();
 				if (then != null) then.run();
 			}
 			rebuild();
@@ -472,6 +499,11 @@ public final class AddonsPanel extends WidgetPanel {
 				// A code for another addon: that one's granted, this one isn't.
 				codeDrafts.remove(id);
 				libraryNotes.put(id, "That code was for " + name + ", not this addon: you can install " + name + " from the Library below.");
+			} else if (updates.notLoaded(id) != null) {
+				// Already kept here, only shut: with access back it needs a lease, not another install.
+				codeDrafts.remove(id);
+				updates.renewLeases();
+				libraryNotes.put(id, "Access is back: it loads when you restart the game.");
 			} else {
 				// Redeeming a code on an addon's card means installing it: straight on to that.
 				codeDrafts.remove(id);
@@ -487,12 +519,15 @@ public final class AddonsPanel extends WidgetPanel {
 
 	private void confirmRemove(Addon addon) {
 		List<String> needing = UpdateManager.dependents(addon);
-		String message = "Remove " + addon.name() + "? It's taken out of your mods folder when you quit (a copy stays in myriad/updates/old)."
+		// An invite-only addon is loaded from memory: there's no jar in mods, and what's kept of it is deleted outright.
+		boolean memory = UpdateManager.inMemory(addon.id());
+		String message = "Remove " + addon.name() + (memory ? "? What Myriad keeps of it is deleted the next time the game starts."
+			: "? It's taken out of your mods folder when you quit (a copy stays in myriad/updates/old).")
 			+ (needing.isEmpty() ? "" : " " + String.join(", ", needing) + (needing.size() == 1 ? " needs" : " need") + " it and won't load without it.");
 		((WindowManager) Myriad.ui()).confirmDanger(here(), "Remove " + addon.name(), message, "Remove", () -> {
 			try {
 				updates.remove(addon);
-				Myriad.notifications().toast("Removing " + addon.name(), "It's removed when you quit").show();
+				Myriad.notifications().toast("Removing " + addon.name(), memory ? "It's gone from the next start" : "It's removed when you quit").show();
 			} catch (java.io.IOException e) {
 				Myriad.notifications().toast("Can't remove " + addon.name(), e.getMessage()).level(dev.myriadclient.api.service.Notifications.Level.ERROR).show();
 			}
@@ -559,7 +594,7 @@ public final class AddonsPanel extends WidgetPanel {
 		@Override
 		protected float drawBadges(Canvas c, float right, float cy) {
 			if (failed()) right = badge(c, " Failed", right, cy, theme().red.argb(), true) - 4;
-			if (updates.removing(addon.id())) return badge(c, " Removed when you quit", right, cy, theme().red.argb(), true) - 4;
+			if (updates.removing(addon.id())) return badge(c, UpdateManager.inMemory(addon.id()) ? " Removed at the next start" : " Removed when you quit", right, cy, theme().red.argb(), true) - 4;
 			UpdateManager.State u = updates.state(addon.id());
 			if (u != null) right = switch (u.kind()) {
 				case AVAILABLE -> badge(c, " " + u.version(), right, cy, theme().accent.argb(), true) - 4;
@@ -585,12 +620,12 @@ public final class AddonsPanel extends WidgetPanel {
 		}
 
 		/** What the header's update pill means, for its tooltip. */
-		private static String updateLine(UpdateManager.State u) {
+		private String updateLine(UpdateManager.State u) {
 			if (u == null) return null;
 			return switch (u.kind()) {
 				case AVAILABLE -> "Version " + u.version() + " is available. Open the card to update.";
 				case DOWNLOADING -> "Downloading " + u.version() + "…";
-				case STAGED -> u.version() + " installs when you quit.";
+				case STAGED -> u.version() + (UpdateManager.inMemory(addon.id()) ? " loads at the next start." : " installs when you quit.");
 				case FAILED -> "Updating to " + u.version() + " failed: " + u.message();
 				default -> null;
 			};
@@ -606,7 +641,7 @@ public final class AddonsPanel extends WidgetPanel {
 		protected void buildBody(VBox body) {
 			String id = addon.id();
 			if (failed()) body.add(new Note("Failed to load: " + addon.failure()).error());
-			if (updates.removing(id)) body.add(new Note("Removed when you quit. Changed your mind? Keep it below.").error());
+			if (updates.removing(id)) body.add(new Note((UpdateManager.inMemory(id) ? "Removed at the next start." : "Removed when you quit.") + " Changed your mind? Keep it below.").error());
 			if (addon.description() != null && !addon.description().isEmpty()) body.add(new Label(addon.description()));
 			UpdateManager.State u = updates.state(id);
 			buildUpdate(body, u);
@@ -686,7 +721,7 @@ public final class AddonsPanel extends WidgetPanel {
 					rebuild();
 				}, false, true, () -> true);
 			} else if (updates.removable(addon)) {
-				t.add("", "Remove", "Takes it out of your mods folder when you quit", () -> confirmRemove(addon), true, false, () -> true);
+				t.add("", "Remove", UpdateManager.inMemory(id) ? "Deletes what Myriad keeps of it, at the next start" : "Takes it out of your mods folder when you quit", () -> confirmRemove(addon), true, false, () -> true);
 			}
 			return t;
 		}
@@ -703,6 +738,13 @@ public final class AddonsPanel extends WidgetPanel {
 				fact(body, "Key", new Label(keys.isEmpty() ? "none, unsigned" : String.join(" or ", keys))
 					.tooltip(keys.isEmpty() ? "Its developer doesn't sign its releases, so an update is only as safe as " + source + "."
 						: "Each update is checked against its developer's signature before it's installed."));
+			}
+			if (UpdateManager.inMemory(id)) {
+				// Invite-only: there's no other source, and nothing in mods. Said here, where its file would be looked for.
+				fact(body, "Updates", new Label("Library only").tooltip("An invite-only addon comes from the Myriad Library alone, which checks each release first."));
+				fact(body, "Kept", new Label("sealed, loaded from memory").tooltip("Not a file in your mods folder: Myriad keeps it sealed for your account and loads it when the game starts, "
+					+ "while your invite stands. With no network it keeps loading for a week from the last time the game was online."));
+				return;
 			}
 			if (updates.pinnedToLibrary(id)) {
 				HBox row = new HBox(4);
@@ -748,7 +790,7 @@ public final class AddonsPanel extends WidgetPanel {
 			switch (u.kind()) {
 				case FAILED -> body.add(new Note("Updating to " + u.version() + " failed: " + u.message()).error());
 				case DOWNLOADING -> body.add(new Label("Downloading " + u.version() + "…").dim());
-				case STAGED -> body.add(new Note(u.version() + " installs when you quit." + (u.message() != null ? " " + u.message() + "." : ""))
+				case STAGED -> body.add(new Note(u.version() + (UpdateManager.inMemory(addon.id()) ? " loads at the next start." : " installs when you quit.") + (u.message() != null ? " " + u.message() + "." : ""))
 					.color(() -> theme().green.argb()));
 				default -> {
 					// Up to date, checking, or not checked: said in Details' update line, not here.

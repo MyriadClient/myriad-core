@@ -14,6 +14,9 @@
 	"icon": "assets/myriad/icon.png",
 	"environment": "client",
 	"accessWidener": "myriad.accesswidener",
+	"languageAdapters": {
+		"myriad-memory": "dev.myriadclient.impl.loader.MemoryAdapter"
+	},
 	"entrypoints": {
 		"client": ["dev.myriadclient.impl.MyriadClient"],
 		"myriad": ["dev.myriadclient.impl.CoreAddon"],
