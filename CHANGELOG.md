@@ -17,7 +17,7 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
-## Unreleased
+## 2.13.0
 
 Invite-only Library addons are no longer a jar in your mods folder: they're kept sealed for your account and loaded
 from memory. No API changes.
