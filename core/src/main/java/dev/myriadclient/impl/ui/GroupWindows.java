@@ -128,12 +128,29 @@ final class GroupWindows {
 		wm.markDirty();
 	}
 
-	/** "workspace 2", "workspaces 2 and 3", "workspaces 2, 3 and 5". */
-	private static String workspacesText(SortedSet<Integer> used) {
+	/**
+	 * "workspace 2", "workspaces 2 and 3", "workspaces 2 to 5", "workspaces 2 to 4 and 6". Never three numbers in a row
+	 * ("2, 3, 4" is hidden as coordinates in a toast): a list that would need one says how many workspaces instead.
+	 */
+	static String workspacesText(SortedSet<Integer> used) {
 		if (used.size() == 1) return "workspace " + used.first();
-		List<String> names = new ArrayList<>();
-		for (int ws : used) names.add(String.valueOf(ws));
-		return "workspaces " + String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+		List<String> runs = new ArrayList<>();
+		Integer start = null, prev = null;
+		for (int ws : used) {
+			if (prev != null && ws != prev + 1) {
+				runs.add(run(start, prev));
+				start = ws;
+			} else if (start == null) start = ws;
+			prev = ws;
+		}
+		runs.add(run(start, prev));
+		String list = String.join(" and ", runs);
+		// More than one "and" ("2 and 3 and 5") reads worse than a count.
+		return list.indexOf(" and ") != list.lastIndexOf(" and ") ? used.size() + " workspaces" : "workspaces " + list;
+	}
+
+	private static String run(int from, int to) {
+		return from == to ? String.valueOf(from) : to == from + 1 ? from + " and " + to : from + " to " + to;
 	}
 
 	/**

@@ -30,7 +30,7 @@ public final class NotificationManager implements Notifications {
 	private static final Pattern COORDS = Pattern.compile("(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:,\\s*|\\s+)-?\\d+(?:\\.\\d+)?(?:,\\s*|\\s+)-?\\d+(?:\\.\\d+)?(?![\\w.])");
 
 	/** {@code text} with any coordinates in it hidden (see COORDS). */
-	static String withoutCoords(String text) {
+	public static String withoutCoords(String text) {
 		return text == null ? "" : COORDS.matcher(text).replaceAll("(location hidden)");
 	}
 
