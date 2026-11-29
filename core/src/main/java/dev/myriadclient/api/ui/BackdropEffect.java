@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -60,6 +61,8 @@ public final class BackdropEffect {
 	private final String name;
 	private final int number;
 	private final @Nullable Consumer<SettingGroup> options;
+	/** While true, the effect a theme left at Default shows ({@link #defaultWhen}); null when it's never the default. */
+	private volatile @Nullable BooleanSupplier defaultWhen;
 
 	private BackdropEffect(Identifier shader, String name, int number, @Nullable Consumer<SettingGroup> options) {
 		this.shader = shader;
@@ -80,7 +83,8 @@ public final class BackdropEffect {
 		synchronized (BackdropEffect.class) {
 			BackdropEffect existing = BY_SHADER.get(shader);
 			if (existing != null) return existing;
-			String listed = byName(name) == null && !name.equals(ThemeSettings.PLAIN) ? name : name + " (" + shader.getNamespace() + ")";
+			boolean free = byName(name) == null && !name.equals(ThemeSettings.PLAIN) && !name.equals(ThemeSettings.DEFAULT);
+			String listed = free ? name : name + " (" + shader.getNamespace() + ")";
 			effect = new BackdropEffect(shader, listed, ALL.size(), options);
 			BY_SHADER.put(shader, effect);
 			ALL.add(effect);
@@ -92,6 +96,30 @@ public final class BackdropEffect {
 	/** The effect drawn by {@code shader}, listed as {@code name}, with no options. */
 	public static BackdropEffect register(Identifier shader, String name) {
 		return register(shader, name, null);
+	}
+
+	/**
+	 * Makes this the effect themes left at {@link ThemeSettings#DEFAULT Default} show while {@code when} is true (a
+	 * season's effect, say); the rest of the time they show Plain. A theme that picked Plain, or any effect, keeps it.
+	 * When several effects are the default at once, the one made first shows. {@code when} is asked often (each frame a
+	 * background is drawn): keep it cheap.
+	 *
+	 * @return this effect
+	 */
+	@ApiStatus.AvailableSince("2.16")
+	public BackdropEffect defaultWhen(BooleanSupplier when) {
+		this.defaultWhen = when;
+		return this;
+	}
+
+	/** The effect a theme left at Default shows now ({@link #defaultWhen}), or null for Plain. */
+	@ApiStatus.AvailableSince("2.16")
+	public static synchronized @Nullable BackdropEffect currentDefault() {
+		for (BackdropEffect e : ALL) {
+			BooleanSupplier when = e.defaultWhen;
+			if (when != null && when.getAsBoolean()) return e;
+		}
+		return null;
 	}
 
 	/** Builds its options into {@code group}, a theme's. */

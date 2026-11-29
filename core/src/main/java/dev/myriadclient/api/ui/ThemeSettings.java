@@ -323,17 +323,23 @@ public final class ThemeSettings {
 	/** {@link #background}'s value for no effect. */
 	@ApiStatus.AvailableSince("2.6")
 	public static final String PLAIN = "Plain";
+	/**
+	 * The Style a theme starts at: the effect an addon offers as the default for now ({@link BackdropEffect#defaultWhen},
+	 * a season's, say), or {@link #PLAIN} when none does. Picking Plain or any effect keeps that instead.
+	 */
+	@ApiStatus.AvailableSince("2.16")
+	public static final String DEFAULT = "Default";
 
 	// Last of the groups: each background effect's options follow it as a group of their own (shown while it's picked).
 	private final SettingGroup sgBackground = settings.group("Background");
 	/**
-	 * What window and bar backgrounds have on them, and the menus' backdrop: {@link #PLAIN}, or a background effect by the
-	 * name it's listed as ({@link BackdropEffect}). An effect that isn't there (its addon is gone) draws as Plain, and
-	 * the choice is kept for when it's back.
+	 * What window and bar backgrounds have on them, and the menus' backdrop: {@link #DEFAULT} (an addon's effect for
+	 * now, or Plain), {@link #PLAIN}, or a background effect by the name it's listed as ({@link BackdropEffect}). An
+	 * effect that isn't there (its addon is gone) draws as Plain, and the choice is kept for when it's back.
 	 */
 	@ApiStatus.AvailableSince("2.6")
-	public final ChoiceSetting background = sgBackground.choice("Style", ThemeSettings::styles).defaultValue(PLAIN)
-		.description("What window and bar backgrounds have on them, and the menus' backdrop. Addons add the effects.").build();
+	public final ChoiceSetting background = sgBackground.choice("Style", ThemeSettings::styles).defaultValue(DEFAULT)
+		.description("What window and bar backgrounds have on them. Default: an addon's effect for the season, if one offers it, else Plain. Addons add the effects.").build();
 
 	/** Each background effect's options in this theme. */
 	private final Map<BackdropEffect, SettingGroup> effectOptions = new HashMap<>();
@@ -349,6 +355,7 @@ public final class ThemeSettings {
 
 	private static List<String> styles() {
 		List<String> names = new ArrayList<>();
+		names.add(DEFAULT);
 		names.add(PLAIN);
 		for (BackdropEffect e : BackdropEffect.all()) names.add(e.name());
 		return names;
@@ -373,15 +380,20 @@ public final class ThemeSettings {
 			}
 		}
 		SettingGroup group = settings.group(name);
-		group.visibleWhen(() -> background.get().equals(e.name()));
+		// Shown while it's what this theme draws: picked, or the default for now with the theme left at Default.
+		group.visibleWhen(() -> backgroundEffect() == e);
 		e.buildOptions(group);
 		effectOptions.put(e, group);
 	}
 
-	/** The picked background effect ({@link #background}), or null for Plain or one that isn't there. */
+	/**
+	 * The background effect this theme draws ({@link #background}): the picked one, the default for now when it's left at
+	 * Default, or null for Plain or one that isn't there.
+	 */
 	@ApiStatus.AvailableSince("2.6")
 	public @Nullable BackdropEffect backgroundEffect() {
-		return BackdropEffect.byName(background.get());
+		String style = background.get();
+		return style.equals(DEFAULT) ? BackdropEffect.currentDefault() : BackdropEffect.byName(style);
 	}
 
 	/** Background effect {@code e}'s options in this theme, in order (what its shader reads); empty for none. */
