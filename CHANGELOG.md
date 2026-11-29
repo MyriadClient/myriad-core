@@ -17,6 +17,26 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.15.1
+
+Security fixes from an adversarial review. No API changes.
+
+### Security
+
+- **Clicked text runs only Myriad's own links.** A server's chat or a written book could show a link that ran a Myriad
+  command on a click (installing an addon from a link took two clicks). Myriad's links now carry a secret made each
+  time the game starts; a clicked command without it isn't run, and Myriad says so in chat.
+- **Installing from a link** refuses ids kept for Myriad, Minecraft and mod loaders (`myriad-essentials` comes only
+  from the Library), and the addon's name is cleaned as the Library cleans names, so it can't fake a badge.
+- **A shared control panel** no longer carries values for modules you don't have: their protected settings (macro
+  commands, webhooks) couldn't be checked, so they aren't taken in.
+
+### Tools
+
+- `tools/library-review jobs` shows the API's job queue (builds, check runs, website deploys) and why one failed.
+- `library-review` keeps the admin token off command lines and runs Gradle without a daemon before asking for a
+  passphrase.
+
 ## 2.15.0
 
 Modules that share a name say where each comes from, and fixes found while building two addons from the template.
