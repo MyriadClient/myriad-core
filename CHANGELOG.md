@@ -17,6 +17,31 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.15.0
+
+Modules that share a name say where each comes from, and fixes found while building two addons from the template.
+
+### API
+
+- **`Module.source()`**: where a module comes from, shown beside its window's name in its settings and, when another
+  module has the same name, in the launcher ("Kill Aura · Combat · Meteor"). By default the addon's name; a mirror
+  can name the mod it mirrors.
+
+### Fixes
+
+- The "added windows to workspaces" message no longer shows "(location hidden)" when an addon opens four or more
+  windows: runs of workspaces read "workspaces 2 to 5".
+- A scripted dev client (`myriad-dev-inbox`) no longer pauses when its window loses focus, so its keys and clicks
+  reach the game instead of the pause menu.
+
+### Gradle plugin
+
+- `generateSigningKey` writes keys to `~/.myriad-keys/<project>/`, outside the project, so `clean` can't delete one
+  before it's stored and git never sees it (`-PsigningKeyDir` for another folder). Files are owner-only from the
+  moment they exist.
+- `-PcoreDir` builds against core's newest jar only, not every version left in `build/libs`.
+- `libraryCheck` accepts a `myriad-` id from a MyriadClient repository, as the Library does.
+
 ## 2.14.1
 
 The Addons window's add card is Manually Add, badges explain themselves, and developers get a web dashboard for

@@ -338,6 +338,7 @@ public abstract class Module implements Identified {
 	 * when another module has the same name ("Kill Aura · Combat · Meteor"). Null, the default, means its addon's name; a
 	 * {@linkplain #isMirror mirror} can name the mod it mirrors instead.
 	 */
+	@ApiStatus.AvailableSince("2.15.0")
 	public @Nullable String source() {
 		return null;
 	}
