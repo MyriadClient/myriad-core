@@ -71,4 +71,14 @@ class SigningTest {
 		assertThrows(IOException.class, () -> Signing.writeSecret(f, "b"));
 		assertEquals("a", Files.readString(f));
 	}
+
+	/** A key file and the folder made for it are the owner's alone (where the file system has POSIX permissions). */
+	@Test
+	void secretsAreOwnerOnly(@TempDir Path dir) throws IOException {
+		Path f = dir.resolve("keys/addon/k.txt");
+		Signing.writeSecret(f, "a");
+		if (!dir.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
+		assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(f)));
+		assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(f.getParent())));
+	}
 }

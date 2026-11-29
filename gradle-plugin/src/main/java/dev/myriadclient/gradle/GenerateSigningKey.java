@@ -14,7 +14,8 @@ import java.security.GeneralSecurityException;
 
 /**
  * Makes a new signing key for the addon's releases. The public half is printed, to add to {@code fabric.mod.json} under
- * {@code custom.myriad.keys}; the private half is written to a file readable only by you, to paste into a CI secret
+ * {@code custom.myriad.keys}; the private half is written to a file readable only by you (in {@code ~/.myriad-keys/<project>/},
+ * outside the project, unless {@code -PsigningKeyDir} says otherwise), to paste into a CI secret
  * named {@code MYRIAD_SIGNING_KEY}, keep a copy of somewhere safe and then delete. It's never printed, so it can't end up
  * in a build log.
  */

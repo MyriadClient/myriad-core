@@ -215,12 +215,16 @@ public final class Signing {
 
 	/** Writes {@code text} to a new file readable only by you (fails if the file exists). */
 	public static void writeSecret(Path file, String text) throws IOException {
-		Files.createDirectories(file.toAbsolutePath().getParent());
-		Files.writeString(file, text, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-		try {
-			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-		} catch (UnsupportedOperationException ignored) {
-			// Windows: the folder's own permissions apply.
+		Path dir = file.toAbsolutePath().getParent();
+		if (dir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+			// Owner-only from the moment they exist: the folder (when new) and the file, never readable by others even briefly.
+			if (!Files.isDirectory(dir)) Files.createDirectories(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+			Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+			Files.writeString(file, text, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+		} else {
+			// Windows: the folder's own permissions (the user's profile) apply.
+			Files.createDirectories(dir);
+			Files.writeString(file, text, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 		}
 	}
 

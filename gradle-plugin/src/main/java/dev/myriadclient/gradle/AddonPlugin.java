@@ -350,8 +350,12 @@ public final class AddonPlugin implements Plugin<Project> {
 		});
 		project.getTasks().register("generateSigningKey", GenerateSigningKey.class, t -> {
 			t.setGroup("publishing");
-			t.setDescription("Makes a key to sign the addon's releases with (prints the public half, writes the private half to a file).");
-			t.getOutputDir().set(project.getLayout().getBuildDirectory().dir("signing"));
+			t.setDescription("Makes a key to sign the addon's releases with (prints the public half, writes the private half to ~/.myriad-keys/<project>/).");
+			// Outside the project: a clean can't delete it before it's stored, and it can't be committed by mistake.
+			// -PsigningKeyDir=<folder> for another place.
+			Object dir = project.findProperty("signingKeyDir");
+			t.getOutputDir().set(dir != null ? project.file(dir.toString())
+				: new File(System.getProperty("user.home"), ".myriad-keys/" + project.getName()));
 		});
 		project.getTasks().register("libraryInvite", LibraryInvite.class, t -> {
 			t.setGroup("publishing");
