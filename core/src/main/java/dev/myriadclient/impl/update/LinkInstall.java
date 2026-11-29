@@ -89,10 +89,16 @@ public final class LinkInstall {
 		if (fd.feedId() != null && !fd.feedId().equals(id)) throw fail("the feed is for " + fd.feedId() + " but its jar is " + id);
 		if (!isMyriadAddon(meta)) throw fail(id + " isn't a Myriad addon");
 		if (installed.test(id)) throw fail(id + " is already installed");
+		// Ids kept for Myriad, Minecraft and mod loaders come only through the Library, which checks who owns them: a link
+		// can't pass a jar off as Myriad Essentials (and take over its updates).
+		if (LibraryIndex.RESERVED.matcher(id).matches()) throw fail(id + " is one of Myriad's own: install it from the Myriad Library instead");
 		// Nor may it stand in for any mod you have, as itself or through provides.
 		java.util.Set<String> provides = new java.util.LinkedHashSet<>();
 		JarCheck.provided(meta, provides);
-		for (String p : provides) if (installed.test(p)) throw fail("it would stand in for " + p + ", which you already have");
+		for (String p : provides) {
+			if (installed.test(p)) throw fail("it would stand in for " + p + ", which you already have");
+			if (LibraryIndex.RESERVED.matcher(p).matches()) throw fail("it would stand in for " + p + ", one of Myriad's own");
+		}
 		JarCheck.Checked checked = JarCheck.check(got.jar(), id, r.version(), minecraft, core, myriadIds);
 		if (checked.problem() != null) throw fail(checked.problem());
 		List<DevKey> keys = fd.feedId() != null && !fd.feedKeys().isEmpty() ? fd.feedKeys() : checked.keys();
@@ -107,7 +113,10 @@ public final class LinkInstall {
 		if (Files.exists(mods.resolve(r.asset().name()))) throw fail("a file named " + r.asset().name() + " is already in mods");
 		// The token is kept for its updates only if they come from where it was given for.
 		String kept = token != null && sameSource(meta, source) ? token : null;
-		return new Offer(id, name.equals("unknown") ? id : name, r.version(), source.describe(), signer == null ? null : signer.id(), r.asset().name(), got.jar(), kept, null, null);
+		// The developer's name as the Library shows names: no formatting codes or invisible characters, and none of the
+		// font's private-use glyphs (which would draw as Myriad's own badges).
+		String shown = LibraryIndex.clean(name, 64);
+		return new Offer(id, shown.isEmpty() || name.equals("unknown") ? id : shown, r.version(), source.describe(), signer == null ? null : signer.id(), r.asset().name(), got.jar(), kept, null, null);
 	}
 
 	/** Whether the jar's own update source ({@code custom.myriad.updates}, or its sources link) is at {@code link}'s origin. */

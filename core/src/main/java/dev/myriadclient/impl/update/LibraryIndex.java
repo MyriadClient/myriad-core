@@ -131,7 +131,7 @@ final class LibraryIndex {
 
 	/** The MyriadClient organisation's GitHub id: only its repositories may list Myriad's reserved ids. */
 	static final long MYRIAD_OWNER = 343667496L;
-	private static final java.util.regex.Pattern RESERVED = java.util.regex.Pattern.compile("myriad.*|minecraft|java|fabric.*|fabricloader|quilt.*|forge|neoforge");
+	static final java.util.regex.Pattern RESERVED = java.util.regex.Pattern.compile("myriad.*|minecraft|java|fabric.*|fabricloader|quilt.*|forge|neoforge");
 
 	/** The index, and the state to remember now that it's been accepted. */
 	record Verified(Index index, LibraryState state) {

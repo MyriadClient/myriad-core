@@ -284,9 +284,12 @@ public final class ControlPanelImpl implements ControlPanel {
 		if (shared.has("settings")) {
 			for (var e : shared.getAsJsonObject("settings").entrySet()) {
 				Module m = Myriad.modules().get(MyriadId.parse(e.getKey())).orElse(null);
+				// A module that isn't here can't say which of its settings are protected, so its values aren't taken:
+				// otherwise a share could carry, say, a macro's commands or an addon's webhook for later.
+				if (m == null) continue;
 				Map<String, JsonObject> values = new LinkedHashMap<>();
 				for (var v : e.getValue().getAsJsonObject().entrySet()) {
-					boolean secret = m != null && m.settings.get(v.getKey()).map(Setting::isProtected).orElse(false);
+					boolean secret = m.settings.get(v.getKey()).map(Setting::isProtected).orElse(true);
 					if (!secret && v.getValue().isJsonObject()) values.put(v.getKey(), v.getValue().getAsJsonObject());
 				}
 				if (!values.isEmpty()) remembered.put(e.getKey(), values);
