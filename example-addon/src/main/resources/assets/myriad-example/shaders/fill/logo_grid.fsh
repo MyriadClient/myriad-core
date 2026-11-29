@@ -1,11 +1,12 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 // A custom highlight fill: the Myriad mark (two interlocked rounded squares) repeated in a staggered grid that moves
 // with the highlight. Registered in ExampleAddon with HighlightStyle.Fill.custom; LogoEsp uses it.
 //
 // Importing highlight_fill.glsl brings in the whole highlight composite (outline, glow, the shared edges between
 // highlights); this file only has to say what colour a pixel inside a highlight is.
-#moj_import <myriad:highlight_fill.glsl>
+#include <myriad:highlight_fill.glsl>
 
 // The mark on a 512 grid, as MyriadLogo draws it: stroke centre lines of two rounded squares, the second offset by 102.
 const vec2 CENTER_A = vec2(205.0);
