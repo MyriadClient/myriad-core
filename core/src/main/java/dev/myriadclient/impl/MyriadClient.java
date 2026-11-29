@@ -140,6 +140,8 @@ public class MyriadClient implements ClientModInitializer {
 			DevConsole console = new DevConsole(inbox ? Path.of(devConsole) : null, myriad.commandManager());
 			bus.subscribe(console);
 			myriad.devSteps(console);
+			// A scripted dev client is rarely the focused window: paused, its keys and clicks would land on the pause menu.
+			if (inbox) ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.options.pauseOnLostFocus = false);
 		}
 		// Dev check: -Dmyriad.auditMixins=true applies every mixin (Myriad's and addons') once the game has started.
 		// Mixins into classes that load late (chat, screens) otherwise only fail when you first open them.
