@@ -17,6 +17,15 @@ layout(location = 9) flat in vec4 vClip;
 uniform sampler2D Sampler0; // the theme's colours (0-3) and the effect's options (4 on)
 uniform sampler2D Sampler1;
 
+#ifdef MYRIAD_EFFECT_FULL
+// The full-screen pass (frosted widgets show it blurred): the backgrounds drawn this frame, so each pixel gets its own
+// window's local and size, as the window itself draws it (a drift along its bottom shows under its frosted rows too).
+layout(std140) uniform FxInfo {
+    vec4 FxParams;
+    vec4 FxRects[32];
+};
+#endif
+
 layout(location = 0) out vec4 fragColor;
 
 struct EffectInput {
@@ -90,6 +99,16 @@ void main() {
         e.pixel = e.uv * ScreenSize;
         e.local = vLocal / max(vSize, vec2(1.0));
         e.size = vSize;
+#ifdef MYRIAD_EFFECT_FULL
+        for (int i = int(FxParams.y) - 1; i >= 0; i--) {
+            vec4 r = FxRects[i];
+            if (e.pixel.x >= r.x && e.pixel.y >= r.y && e.pixel.x < r.x + r.z && e.pixel.y < r.y + r.w) {
+                e.local = (e.pixel - r.xy) / max(r.zw, vec2(1.0));
+                e.size = r.zw;
+                break;
+            }
+        }
+#endif
         e.time = vParams.z;
         e.accent = texelFetch(Sampler0, ivec2(0, 0), 0);
         e.secondary = texelFetch(Sampler0, ivec2(1, 0), 0);

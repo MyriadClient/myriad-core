@@ -74,6 +74,10 @@ public final class UiRenderer implements Canvas {
 	private final FrameBlur fxBlur = new FrameBlur();
 	private @Nullable TextureTarget fxTarget;
 	private @Nullable GpuBuffer fxInfo;
+	/** The effect backgrounds drawn this frame (x, y, width, height in framebuffer pixels), for the full-screen pass. */
+	private static final int MAX_FX_RECTS = 32;
+	private final float[] fxRects = new float[MAX_FX_RECTS * 4];
+	private int fxRectCount;
 	private final java.util.Map<Integer, RenderPipeline> effectFullPipelines = new java.util.HashMap<>();
 	/** Whether a widget was frosted this frame, so the effect is drawn and blurred before the GUI. */
 	private boolean frostWanted;
@@ -163,6 +167,7 @@ public final class UiRenderer implements Canvas {
 			frostWanted = false;
 			drawEffectFrame();
 		}
+		fxRectCount = 0;
 		GpuGarbage.tick();
 	}
 
@@ -174,13 +179,16 @@ public final class UiRenderer implements Canvas {
 			fxTarget = new TextureTarget("Myriad effect frame", main.width, main.height, GpuFormat.RGBA8_UNORM, null);
 			if (old != null) GpuGarbage.close(old::destroyBuffers);
 		}
-		if (fxInfo == null) fxInfo = RenderSystem.getDevice().createBuffer(() -> "Myriad effect info", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16);
+		int infoSize = 16 + MAX_FX_RECTS * 16;
+		if (fxInfo == null) fxInfo = RenderSystem.getDevice().createBuffer(() -> "Myriad effect info", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, infoSize);
 		BackdropEffect e = effect;
 		RenderPipeline pipeline = e != null && optionsView != null ? effectFullPipelines.computeIfAbsent(e.number(), n -> MyriadPipelines.uiEffectFull(n, e.shader())) : null;
 		var compiled = pipeline != null ? RenderSystem.getCompiledPipelineNullable(pipeline) : null;
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			encoder.writeToBuffer(fxInfo.slice(), Std140Builder.onStack(stack, 16).putVec4(effectTime(), 0, 0, 0).get());
+			Std140Builder info = Std140Builder.onStack(stack, infoSize).putVec4(effectTime(), fxRectCount, 0, 0);
+			for (int i = 0; i < MAX_FX_RECTS; i++) info.putVec4(fxRects[i * 4], fxRects[i * 4 + 1], fxRects[i * 4 + 2], fxRects[i * 4 + 3]);
+			encoder.writeToBuffer(fxInfo.slice(), info.get());
 		}
 		// Cleared, then the effect alone (premultiplied); one that didn't compile leaves it clear (a frosted widget shows the
 		// background without it).
@@ -391,6 +399,13 @@ public final class UiRenderer implements Canvas {
 		if (fx != null) {
 			wantPipeline = fx;
 			pieceTexture = optionsView;
+			if (fxRectCount < MAX_FX_RECTS) {
+				int i = fxRectCount++ * 4;
+				fxRects[i] = x;
+				fxRects[i + 1] = y;
+				fxRects[i + 2] = w;
+				fxRects[i + 3] = h;
+			}
 		}
 		quadFlags = flags;
 		box(x, y, w, h, tl, tr, br, bl, color, c2, FILL, opacity, seed, u, v, u, v, pieceTexture);

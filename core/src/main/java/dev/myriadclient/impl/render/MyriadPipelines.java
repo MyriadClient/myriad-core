@@ -246,6 +246,8 @@ public final class MyriadPipelines {
 			.withLocation(id("pipeline/ui_effect_full_" + number))
 			.withVertexShader(id("core/effect_full"))
 			.withFragmentShader(shader)
+			// effect.glsl then finds each pixel's own background among FxInfo's rectangles (see UiRenderer#drawEffectFrame).
+			.withShaderDefine("MYRIAD_EFFECT_FULL")
 			.withBindGroupLayout(EFFECT_FULL_LAYOUT)
 			.withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
 			.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)

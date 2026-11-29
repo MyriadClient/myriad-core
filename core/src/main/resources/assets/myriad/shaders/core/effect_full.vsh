@@ -6,7 +6,8 @@
 // A background effect over the whole screen, as one background (no vertex buffer: a full-screen triangle): drawn once a
 // frame and blurred, for what's frosted over an effect background to show it softened (UiRenderer's frost).
 layout(std140) uniform FxInfo {
-    vec4 FxParams; // x: the effect's time
+    vec4 FxParams;     // x: the effect's time, y: how many of FxRects there are
+    vec4 FxRects[32];  // the effect backgrounds drawn this frame (x, y, width, height in pixels), the topmost last
 };
 
 layout(location = 0) out vec2 vLocal;
