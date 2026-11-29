@@ -17,6 +17,26 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.16.0
+
+Background effects can be a theme's default, and know their own window everywhere. Fixes for themed screens.
+
+### API
+
+- **`BackdropEffect.defaultWhen(BooleanSupplier)`** and **`BackdropEffect.currentDefault()`**: an addon's background
+  effect can be the Default style while a condition holds (a season, say).
+- **`ThemeSettings.DEFAULT`**: Background Style has a new first choice, Default, which is now its default: Plain,
+  unless an addon offers an effect for now. Picking Plain or any effect keeps that choice. Themes left at Plain before
+  are at Default now.
+
+### Fixes
+
+- **Background effects laid out per window** (by `local` and `size`) now show under frosted widgets too: the
+  full-screen pass that frosting reads gives each pixel its own window, not the whole screen.
+- **The inventory's effect cards** no longer look stacked in the theme when there are more than five: they fit
+  vanilla's tighter spacing.
+- **The example addon's logo fill** compiles on 26.3 (`#include`, not `#moj_import`).
+
 ## 2.15.1
 
 Security fixes from an adversarial review. No API changes.
