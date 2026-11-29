@@ -74,7 +74,8 @@ public abstract class LibraryCheck extends DefaultTask {
 		String id = String.valueOf(report.get("id"));
 		boolean invite = getInviteOnly().get() || "invite".equals(report.get("access"));
 		List<String> problems = new ArrayList<>();
-		if (RESERVED.matcher(id).matches()) problems.add("the id " + id + " is kept for Myriad (its own repositories excepted), Minecraft or a mod loader: choose another");
+		if (RESERVED.matcher(id).matches() && !(id.startsWith("myriad") && fromMyriad(report.get("updates"))))
+			problems.add("the id " + id + " is kept for Myriad (its own repositories excepted), Minecraft or a mod loader: choose another");
 		List<String> keys = report.get("keys") instanceof List<?> l ? (List<String>) l : List.of();
 		if (keys.isEmpty()) problems.add("no signing key in fabric.mod.json (custom.myriad.keys): ./gradlew generateSigningKey makes one");
 		else if (keys.size() < 2) problems.add("only one key in custom.myriad.keys: the Library also wants a spare, kept offline (./gradlew generateSigningKey again)");
@@ -106,5 +107,13 @@ public abstract class LibraryCheck extends DefaultTask {
 		}
 		getLogger().lifecycle(out.toString().stripTrailing());
 		if (!problems.isEmpty()) throw new GradleException("The Myriad Library wouldn't list this jar yet (see above).");
+	}
+
+	/**
+	 * Whether {@code custom.myriad.updates} names a repository of Myriad's own GitHub organisation, where a "myriad" id is
+	 * allowed. The Library checks the repository's real owner itself; this only spares Myriad's addons a false refusal.
+	 */
+	static boolean fromMyriad(Object updates) {
+		return updates instanceof String repo && repo.toLowerCase(java.util.Locale.ROOT).startsWith("myriadclient/");
 	}
 }
