@@ -28,9 +28,11 @@ import net.minecraft.client.Minecraft;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -119,11 +121,15 @@ final class Launcher {
 
 	private List<Entry> entries(String text) {
 		List<Entry> list = new ArrayList<>();
+		// Modules sharing a name (Essentials' Kill Aura and a bridged client's) say where each comes from.
+		Map<String, Integer> names = new HashMap<>();
+		for (Module m : Myriad.modules()) names.merge(m.name().toLowerCase(Locale.ROOT), 1, Integer::sum);
 		for (Module m : Myriad.modules()) {
 			Set<String> t = tags("module", m.group().id().path());
 			for (Tag tag : m.tags()) t.addAll(tags(tag.name(), tag.id().path()));
 			if (m.hasTag(MacroManager.TAG)) t.add("macro");
-			list.add(new Entry(m.isEnabled() ? "" : "", m.name(), m.group().name() + " · " + (m.isEnabled() ? "on" : "off"),
+			String from = names.get(m.name().toLowerCase(Locale.ROOT)) > 1 ? " · " + AddonNames.of(m) : "";
+			list.add(new Entry(m.isEnabled() ? "" : "", m.name(), m.group().name() + from + " · " + (m.isEnabled() ? "on" : "off"),
 				m::toggle, () -> CorePanels.openModuleSettings(m, true), Kind.MODULE, true, m.id().namespace(), t));
 		}
 		for (ControlPanel c : Myriad.controls().all()) {

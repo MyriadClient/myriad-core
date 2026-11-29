@@ -334,6 +334,15 @@ public abstract class Module implements Identified {
 	}
 
 	/**
+	 * Where the module comes from, in a word or two, shown beside its window's name: in its settings, and in the launcher
+	 * when another module has the same name ("Kill Aura · Combat · Meteor"). Null, the default, means its addon's name; a
+	 * {@linkplain #isMirror mirror} can name the mod it mirrors instead.
+	 */
+	public @Nullable String source() {
+		return null;
+	}
+
+	/**
 	 * Called when the module turns on, after it's subscribed to the event bus: start what it does. If it throws, the
 	 * module is turned off again and the player told. Does nothing by default.
 	 */

@@ -19,7 +19,9 @@ public final class AddonNames {
 		return addonId;
 	}
 
-	static String of(Module m) {
-		return of(Myriad.modules().ownerOf(m));
+	/** Where {@code m} comes from: its {@link Module#source()}, else its addon's name. */
+	public static String of(Module m) {
+		String source = m.source();
+		return source != null && !source.isBlank() ? source : of(Myriad.modules().ownerOf(m));
 	}
 }
