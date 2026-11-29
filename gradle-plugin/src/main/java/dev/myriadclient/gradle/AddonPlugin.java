@@ -144,10 +144,12 @@ public final class AddonPlugin implements Plugin<Project> {
 			loom.getMods().create("myriad", mod -> mod.sourceSet("main", core.getPath()));
 			loom.getMods().create(project.getName(), mod -> mod.sourceSet("main"));
 		} else if (coreDir != null) {
-			dependencies.add("implementation", project.fileTree(coreDir + "/core/build/libs", t -> {
+			// The newest jar built there: older versions stay in build/libs after a bump, and javac would take the first.
+			Callable<List<File>> newest = () -> project.fileTree(coreDir + "/core/build/libs", t -> {
 				t.include("myriad-*.jar");
 				t.exclude("*-sources.jar", "*-javadoc.jar");
-			}));
+			}).getFiles().stream().max(Comparator.comparingLong(File::lastModified)).stream().toList();
+			dependencies.add("implementation", project.files(newest));
 		} else {
 			dependencies.add("implementation", "dev.myriadclient:myriad:" + versions.get("myriad_version"));
 		}
