@@ -3,12 +3,15 @@ package dev.myriadclient.impl.mixin;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.util.Texts;
 import dev.myriadclient.impl.MyriadImpl;
 import dev.myriadclient.impl.ui.ThemedMenus;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -56,13 +59,25 @@ public abstract class ScreenMixin {
 		if ((Object) this instanceof DisconnectedScreen screen) ThemedMenus.window(graphics, ((DisconnectedScreenAccessor) screen).myriad$layout().getRectangle());
 	}
 
-	/** Vanilla only runs "/" commands from clicked chat text; run Myriad's (from Texts.command) too. */
+	/**
+	 * Vanilla only runs "/" commands from clicked text; run Myriad's own links (Texts.command) too. Only those: a link
+	 * from a server's chat or a written book could otherwise run any Myriad command on one click (install an addon from
+	 * a link, import a share, change a setting). Myriad's links carry a secret made each game start, which a server
+	 * can't know. A link that looks like a Myriad command without it is refused and never sent on to the server.
+	 */
 	@Inject(method = "clickCommandAction", at = @At("HEAD"), cancellable = true)
 	private static void myriad$runCommand(LocalPlayer player, String command, @Nullable Screen screenAfterCommand, CallbackInfo ci) {
 		if (!Myriad.isReady() || MyriadImpl.get() == null) return;
 		String prefix = Myriad.config().commandPrefix();
-		if (prefix.isEmpty() || !command.startsWith(prefix)) return;
-		MyriadImpl.get().commandManager().execute(command.substring(prefix.length()));
-		ci.cancel();
+		String own = Texts.clickedCommand(command);
+		if (own != null && !prefix.isEmpty() && own.startsWith(prefix)) {
+			MyriadImpl.get().commandManager().execute(own.substring(prefix.length()));
+			ci.cancel();
+		} else if (Texts.looksLikeMyriadClick(command) || (!prefix.isEmpty() && !prefix.startsWith("/") && command.startsWith(prefix))) {
+			Myriad.chat(Component.literal("Myriad didn't run a command from text it didn't write (a server's chat or a book): "
+				+ (Texts.looksLikeMyriadClick(command) ? "a link it didn't make this session" : command.length() > 80 ? command.substring(0, 80) + "…" : command))
+				.withStyle(ChatFormatting.GRAY));
+			ci.cancel();
+		}
 	}
 }

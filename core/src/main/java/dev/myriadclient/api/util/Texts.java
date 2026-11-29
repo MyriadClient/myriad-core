@@ -10,6 +10,11 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
+import org.jetbrains.annotations.ApiStatus;
+import org.jspecify.annotations.Nullable;
+
+import java.security.SecureRandom;
+import java.util.HexFormat;
 
 /**
  * Chat text that does something: run a Myriad command on click, fill the chat box, copy a value, show a tooltip.
@@ -25,12 +30,42 @@ public final class Texts {
 	private Texts() {
 	}
 
+	/**
+	 * A secret made fresh each time the game starts, carried by every link {@link #command} makes. A clicked command runs
+	 * only with it: a server's chat or a written book can show text styled like Myriad's, but it can't know the secret,
+	 * so its links never run Myriad commands.
+	 */
+	private static final String CLICK_SECRET = secret();
+	private static final String CLICK_MARK = "#myriad:";
+
+	private static String secret() {
+		byte[] b = new byte[16];
+		new SecureRandom().nextBytes(b);
+		return HexFormat.of().formatHex(b);
+	}
+
 	/** {@code label}, which runs the Myriad command {@code command} (without the prefix) when clicked. */
 	public static MutableComponent command(String label, String command) {
 		String full = Myriad.config().commandPrefix() + command;
 		return Component.literal(label).withStyle(s -> s.withColor(ChatFormatting.AQUA)
-			.withClickEvent(new ClickEvent.RunCommand(full))
+			.withClickEvent(new ClickEvent.RunCommand(CLICK_MARK + CLICK_SECRET + " " + full))
 			.withHoverEvent(new HoverEvent.ShowText(Component.literal(full).withStyle(ChatFormatting.GRAY))));
+	}
+
+	/**
+	 * The Myriad command a clicked link runs (with its prefix), when the link is one {@link #command} made in this run of
+	 * the game; null for any other (a server's, a book's, an old run's). For core's click handling.
+	 */
+	@ApiStatus.Internal
+	public static @Nullable String clickedCommand(String clicked) {
+		String head = CLICK_MARK + CLICK_SECRET + " ";
+		return clicked.startsWith(head) ? clicked.substring(head.length()) : null;
+	}
+
+	/** Whether a clicked command claims to be one of Myriad's links ({@link #command}), the secret right or not. */
+	@ApiStatus.Internal
+	public static boolean looksLikeMyriadClick(String clicked) {
+		return clicked.startsWith(CLICK_MARK);
 	}
 
 	/** {@code label}, which puts {@code command} (without the prefix) in the chat box to finish typing. */
