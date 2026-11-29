@@ -41,7 +41,7 @@ for d in review closed; do [[ -d $STATE/$d ]] && chmod -R go-rwx "$STATE/$d"; do
 
 # An invite-only release's jar to the API (kept there only if it's the jar a signed version names).
 upload_jar() { # id version file
-	curl -fsS --proto '=https' -X PUT -H "Authorization: Bearer $(token)" -H "Content-Type: application/octet-stream" \
+	curl -fsS --proto '=https' -K <(auth) -X PUT -H "Content-Type: application/octet-stream" \
 		--data-binary @"$3" "$API/v1/library/jars/$1/$2" >/dev/null
 }
 
@@ -61,15 +61,18 @@ token() {
 	tr -d '[:space:]' <"$KEYS/library-admin-token"
 }
 
+# The admin token as a curl config read from a pipe (-K <(auth)): never on a command line, where ps would show it.
+auth() { printf 'header = "Authorization: Bearer %s"\n' "$(token)"; }
+
 api() { # method path [json]
-	local args=(-fsS --proto '=https' -X "$1" -H "Authorization: Bearer $(token)")
-	[[ $API == http://localhost* ]] && args=(-fsS -X "$1" -H "Authorization: Bearer $(token)")
+	local args=(-fsS --proto '=https' -X "$1")
+	[[ $API == http://localhost* ]] && args=(-fsS -X "$1")
 	if [[ $# -ge 3 ]]; then args+=(-H 'Content-Type: application/json' --data-binary "$3"); fi
-	curl "${args[@]}" "$API$2" || die "the API refused $1 $2"
+	curl -K <(auth) "${args[@]}" "$API$2" || die "the API refused $1 $2"
 }
 
 signer() {
-	(cd "$here" && ./gradlew --quiet :gradle-plugin:classes >/dev/null)
+	(cd "$here" && ./gradlew --quiet --no-daemon :gradle-plugin:classes >/dev/null)
 	"$JAVA_HOME/bin/java" -cp "$here/gradle-plugin/build/classes/java/main" dev.myriadclient.gradle.signing.Signing "$@"
 }
 
@@ -78,7 +81,8 @@ signer() {
 # Gradle, whose daemon outlives the command).
 signed() {
 	local pass
-	(cd "$here" && ./gradlew --quiet :gradle-plugin:classes >/dev/null)
+	# No Gradle daemon left running while the passphrase is in a process's environment.
+	(cd "$here" && ./gradlew --quiet --no-daemon :gradle-plugin:classes >/dev/null)
 	IFS= read -rs -p "Passphrase for $3: " pass </dev/tty
 	echo >/dev/tty
 	MYRIAD_KEY_PASSPHRASE=$pass "$JAVA_HOME/bin/java" -cp "$here/gradle-plugin/build/classes/java/main" \
@@ -249,7 +253,11 @@ approve-version | approve-listing)
 		else
 			fields+=(repo-id="$repo_id")
 		fi
-		for k in $(jq -r '(.keys // [])[]' <<<"$r"); do fields+=(key="$k"); done
+		# One key per line, each a well-formed key: never split or glob-expanded by the shell.
+		while IFS= read -r k; do
+			[[ $k =~ ^ed25519:[A-Za-z0-9_-]{43}$ ]] || die "the report names an odd developer key"
+			fields+=(key="$k")
+		done < <(jq -r '(.keys // [])[]' <<<"$r")
 		[[ $invite == 1 && $builder != closed ]] && die "only a closed-source addon can be invite-only"
 		echo "Listing $id (revision $revision, $builder source$([[ $invite == 1 ]] && echo ", invite-only")) from $(field .repo "$s" | clean):"
 		signer library-statement listing "${fields[@]}" | sed 's/^/  /'
