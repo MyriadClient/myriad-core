@@ -329,6 +329,9 @@ public final class ThemedScreens {
 	 * (the selected one in the accent), its alternatives' popup, filter, page arrows and search box, the button opening it, and the cards of the inventory's effect list (an
 	 * ambient one, from a beacon, with a dim border). False to let Minecraft draw it.
 	 */
+	/** The inventory effect list's card spacing while it's drawn (EffectsInInventoryMixin), else 0. */
+	public static int effectStep;
+
 	public static boolean sprite(GuiGraphicsExtractor ctx, Identifier sprite, int x, int y, int w, int h) {
 		if (!Myriad.isReady() || !theme().themedScreens.get()) return false;
 		String path = sprite.getPath();
@@ -474,10 +477,13 @@ public final class ThemedScreens {
 			});
 			case "container/inventory/effect_background", "container/inventory/effect_background_ambient" -> posed(ctx, c -> {
 				ThemeSettings t = theme();
-				float r = Math.min(t.rounding.get(), 6);
-				UiRenderer.surface(c, x, y, w, h, r, ColorUtil.withAlpha(t.windowBackground.argb(), Math.max(0xE0, ColorUtil.alpha(t.windowBackground.argb()))));
-				if (path.endsWith("ambient")) c.outline(x, y, w, h, r, 1, t.inactiveBorder.argb());
-				else c.gradientOutline(x, y, w, h, r, Math.max(1, t.borderSize.get()), t.activeBorderFrom.argb(), t.activeBorderTo.argb(), t.borderAngle.get().floatValue());
+				// No taller than the gap to the next card: with many effects vanilla packs them closer than their height.
+				int step = effectStep;
+				int ch = step > 0 && step < h + 1 ? Math.max(step - 1, 12) : h;
+				float r = Math.min(t.rounding.get(), Math.min(6, ch / 2f));
+				UiRenderer.surface(c, x, y, w, ch, r, ColorUtil.withAlpha(t.windowBackground.argb(), Math.max(0xE0, ColorUtil.alpha(t.windowBackground.argb()))));
+				if (path.endsWith("ambient")) c.outline(x, y, w, ch, r, 1, t.inactiveBorder.argb());
+				else c.gradientOutline(x, y, w, ch, r, Math.max(1, t.borderSize.get()), t.activeBorderFrom.argb(), t.activeBorderTo.argb(), t.borderAngle.get().floatValue());
 			});
 			default -> false;
 		};
