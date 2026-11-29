@@ -2,6 +2,7 @@
 # The Myriad Library maintainer's tool: review what's waiting, approve it with the offline listing key, and the rest.
 #
 #   tools/library-review pending                     what's waiting (and recent failures)
+#   tools/library-review jobs                        the API's job queue: builds, check runs, website deploys, and why one failed
 #   tools/library-review show <n>                    one submission: its report, findings, and (closed source) its source
 #   tools/library-review accept <n>                  build a new closed-source addon (it waits until accepted)
 #   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite|--public]
@@ -100,6 +101,11 @@ field() { jq -r "$1 // empty" <<<"$2"; }
 cmd=$1; shift
 
 case $cmd in
+jobs)
+	api GET /v1/library/jobs | jq -r '.[] | [.id, .kind, .state, ("tries " + (.attempts|tostring)), .runAfter, (.error // "")] | @tsv' \
+		| clean | column -t -s $'\t'
+	;;
+
 pending)
 	api GET /v1/library/pending | jq -r '.[] | [.id, .status, .builder, (.repo // "?"), .tag, ((.report.id // "-") + " " + (.report.version // "")), (.reason // "")] | @tsv' \
 		| clean | column -t -s $'\t'
