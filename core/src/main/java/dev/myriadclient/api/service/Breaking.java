@@ -5,6 +5,8 @@ import dev.myriadclient.api.hook.Replacement;
 import dev.myriadclient.api.hook.Service;
 import dev.myriadclient.api.player.Reach;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.enchantment.Enchantment;
 import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.Nullable;
 
@@ -73,21 +75,23 @@ public interface Breaking {
 	 */
 	final class Options {
 		/** Mines as holding the attack button does ({@link Mode#VANILLA}), fastest tool, no rotation, 4.5 blocks. */
-		public static final Options DEFAULT = new Options(Mode.VANILLA, false, true, 4.5, true, false, false);
+		public static final Options DEFAULT = new Options(Mode.VANILLA, false, true, 4.5, true, false, false, null);
 		/** {@link #DEFAULT}, turned to face each block: for servers that check where you look while mining. */
-		public static final Options STRICT = new Options(Mode.VANILLA, true, true, 4.5, true, false, false);
+		public static final Options STRICT = new Options(Mode.VANILLA, true, true, 4.5, true, false, false, null);
 		/** Packet mining, Grim-safe: hand free, vanilla's time. */
-		public static final Options PACKET = new Options(Mode.PACKET, false, true, 4.5, true, false, false);
+		public static final Options PACKET = new Options(Mode.PACKET, false, true, 4.5, true, false, false, null);
 		/** For servers that don't check break times: {@link Mode#FAST} with double break. */
-		public static final Options FAST = new Options(Mode.FAST, false, true, 4.5, true, true, false);
+		public static final Options FAST = new Options(Mode.FAST, false, true, 4.5, true, true, false, null);
 		/** Fast mining past Grim on servers with ViaVersion (2b2t), with double break; experimental. */
-		public static final Options FAST_GRIM = new Options(Mode.FAST_GRIM, false, true, 4.5, true, true, false);
+		public static final Options FAST_GRIM = new Options(Mode.FAST_GRIM, false, true, 4.5, true, true, false, null);
 
 		private final Mode mode;
 		private final boolean rotate, swing, autoTool, doubleBreak, waitForServer;
 		private final double range;
+		private final @Nullable ResourceKey<Enchantment> preferredEnchantment;
 
-		private Options(Mode mode, boolean rotate, boolean swing, double range, boolean autoTool, boolean doubleBreak, boolean waitForServer) {
+		private Options(Mode mode, boolean rotate, boolean swing, double range, boolean autoTool, boolean doubleBreak, boolean waitForServer,
+						@Nullable ResourceKey<Enchantment> preferredEnchantment) {
 			this.mode = Objects.requireNonNull(mode);
 			this.rotate = rotate;
 			this.swing = swing;
@@ -95,6 +99,7 @@ public interface Breaking {
 			this.autoTool = autoTool;
 			this.doubleBreak = doubleBreak;
 			this.waitForServer = waitForServer;
+			this.preferredEnchantment = preferredEnchantment;
 		}
 
 		/**
@@ -165,56 +170,75 @@ public interface Breaking {
 			return waitForServer;
 		}
 
+		/**
+		 * With {@link #autoTool()}: of the tools that mine a block (faster than a hand, and getting its drops), one with
+		 * this enchantment goes first, the fastest of them: Silk Touch for the block itself, Fortune for more drops. Null
+		 * (the default) for the fastest tool whatever it has. Blocks Silk Touch costs nothing on (glass, flowers) get a
+		 * Silk Touch tool either way.
+		 */
+		@ApiStatus.AvailableSince("2.17")
+		public @Nullable ResourceKey<Enchantment> preferredEnchantment() {
+			return preferredEnchantment;
+		}
+
+		/** These options with {@link #preferredEnchantment()} set. */
+		@ApiStatus.AvailableSince("2.17")
+		public Options withPreferredEnchantment(@Nullable ResourceKey<Enchantment> enchantment) {
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, enchantment);
+		}
+
 		/** These options with {@link #mode()} set. */
 		public Options withMode(Mode mode) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #rotate()} set. */
 		public Options withRotate(boolean rotate) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #swing()} set. */
 		public Options withSwing(boolean swing) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #range()} set, in blocks. */
 		public Options withRange(double range) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #autoTool()} set. */
 		public Options withAutoTool(boolean autoTool) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #doubleBreak()} set. */
 		public Options withDoubleBreak(boolean doubleBreak) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		/** These options with {@link #waitForServer()} set. */
 		public Options withWaitForServer(boolean waitForServer) {
-			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return new Options(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		@Override
 		public boolean equals(@Nullable Object o) {
 			return o instanceof Options x && x.mode == mode && x.rotate == rotate && x.swing == swing && x.range == range
-				&& x.autoTool == autoTool && x.doubleBreak == doubleBreak && x.waitForServer == waitForServer;
+				&& x.autoTool == autoTool && x.doubleBreak == doubleBreak && x.waitForServer == waitForServer
+				&& Objects.equals(x.preferredEnchantment, preferredEnchantment);
 		}
 
 		@Override
 		public int hashCode() {
-			return Objects.hash(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer);
+			return Objects.hash(mode, rotate, swing, range, autoTool, doubleBreak, waitForServer, preferredEnchantment);
 		}
 
 		@Override
 		public String toString() {
 			return "Breaking.Options[mode=" + mode + ", rotate=" + rotate + ", swing=" + swing + ", range=" + range
-				+ ", autoTool=" + autoTool + ", doubleBreak=" + doubleBreak + ", waitForServer=" + waitForServer + "]";
+				+ ", autoTool=" + autoTool + ", doubleBreak=" + doubleBreak + ", waitForServer=" + waitForServer
+				+ ", preferredEnchantment=" + preferredEnchantment + "]";
 		}
 	}
 

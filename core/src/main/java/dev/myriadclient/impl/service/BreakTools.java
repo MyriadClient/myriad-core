@@ -87,6 +87,8 @@ final class BreakTools {
 			int silk = silkSlot(0, 9);
 			if (silk >= 0) return silk;
 		}
+		int preferred = preferredSlot(o, state, pos, 0, 9);
+		if (preferred >= 0) return preferred;
 		int best = Mining.fastestSlot(state, 0, 9);
 		// What you hold is passed over too when it's spared (an ender chest's plain pickaxe, while one with Silk Touch is wanted).
 		boolean spared = Myriad.inventory().isSpared(mc.player.getInventory().getItem(selected));
@@ -114,6 +116,28 @@ final class BreakTools {
 			if (!s.isEmpty() && ItemInfo.enchantmentLevel(s, Enchantments.SILK_TOUCH) > 0 && !Myriad.inventory().isSpared(s)) return i;
 		}
 		return -1;
+	}
+
+	/**
+	 * The fastest slot in [from, to) whose tool has the options' preferred enchantment and mines {@code state} (faster
+	 * than a hand, getting its drops), not spared; -1 for none or no preference.
+	 */
+	private int preferredSlot(Breaking.Options o, BlockState state, BlockPos pos, int from, int to) {
+		if (o.preferredEnchantment() == null) return -1;
+		var inv = mc.player.getInventory();
+		int best = -1;
+		float bestRate = 0;
+		for (int i = from; i < to; i++) {
+			ItemStack s = inv.getItem(i);
+			if (s.isEmpty() || s.getDestroySpeed(state) <= 1 || state.requiresCorrectToolForDrops() && !s.isCorrectToolForDrops(state)
+				|| Myriad.inventory().isSpared(s) || ItemInfo.enchantmentLevel(s, o.preferredEnchantment()) <= 0) continue;
+			float rate = Mining.delta(state, pos, i);
+			if (best < 0 || rate > bestRate) {
+				best = i;
+				bestRate = rate;
+			}
+		}
+		return best;
 	}
 
 	/** The break waiting for its better tool to come in (it doesn't start until then), or null. */
@@ -144,12 +168,15 @@ final class BreakTools {
 		BlockState state = mc.level.getBlockState(j.pos);
 		// A Silk Touch tool the block wants, only in the inventory: brought in as a faster tool would be.
 		boolean silk = wantsSilk(state, j.pos) && silkSlot(0, 9) < 0;
-		int from = silk ? silkSlot(9, 36) : Mining.fastestSlot(state, 9, 36);
-		if (from < 0 || !silk && Mining.delta(state, j.pos, from) <= Mining.delta(state, j.pos, slotFor(j.options, state, j.pos))) return;
+		// Likewise one with the preferred enchantment, when none in the hotbar has it.
+		boolean prefer = !silk && !wantsSilk(state, j.pos) && preferredSlot(j.options, state, j.pos, 0, 9) < 0
+			&& preferredSlot(j.options, state, j.pos, 9, 36) >= 0;
+		int from = silk ? silkSlot(9, 36) : prefer ? preferredSlot(j.options, state, j.pos, 9, 36) : Mining.fastestSlot(state, 9, 36);
+		if (from < 0 || !silk && !prefer && Mining.delta(state, j.pos, from) <= Mining.delta(state, j.pos, slotFor(j.options, state, j.pos))) return;
 		// A tool that's worse for this block makes room for it. While you move it takes a tick longer (your keys are
 		// released first); a break that hasn't started waits for it rather than start with a worse tool, as packet
 		// breaks are timed by the tool they start with.
-		if (Myriad.inventory().borrow(owner, from, s -> s.getDestroySpeed(state) > 1 || silk) < 0 && j.phase == BreakJob.Phase.QUEUED) {
+		if (Myriad.inventory().borrow(owner, from, s -> s.getDestroySpeed(state) > 1 || silk || prefer) < 0 && j.phase == BreakJob.Phase.QUEUED) {
 			toolWait = j == toolWaitJob ? toolWait + 1 : 0;
 			toolWaitJob = j;
 			if (toolWait < TOOL_WAIT_TICKS) toolComing = j;
