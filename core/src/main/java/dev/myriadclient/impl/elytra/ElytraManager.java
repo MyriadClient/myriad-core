@@ -94,6 +94,11 @@ public final class ElytraManager implements Elytra {
 		public boolean glidingSince(long ms) {
 			return GlideHolder.glidingSince(ms);
 		}
+
+		@Override
+		public boolean chunkKnown(double x, double z) {
+			return GrimChunks.why(x, z) == null;
+		}
 	};
 
 	@Override

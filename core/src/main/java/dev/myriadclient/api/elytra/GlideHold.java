@@ -48,4 +48,13 @@ public interface GlideHold {
 
 	/** Whether the server has said it glides you since {@code ms} ({@code System.currentTimeMillis()}). */
 	boolean glidingSince(long ms);
+
+	/**
+	 * Whether the anti-cheat counts the chunk at block {@code x, z} as one the client has. Grim takes a chunk as arrived
+	 * only once the ping it sends after it is answered, and sets you back for standing in one it doesn't count. While a
+	 * hold keeps the answers back, chunks that come meanwhile aren't counted until they go out ({@link #release}), so a
+	 * hold that carries you into one has to end first. False for a chunk the client doesn't have.
+	 */
+	@ApiStatus.AvailableSince("2.17")
+	boolean chunkKnown(double x, double z);
 }

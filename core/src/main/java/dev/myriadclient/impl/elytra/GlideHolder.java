@@ -76,6 +76,8 @@ final class GlideHolder {
 		h.owner = owner;
 		if (!h.subscribed) {
 			Myriad.events().subscribe(h);
+			// What a hold may carry you into (see GrimChunks): counted from before the first clear it holds.
+			GrimChunks.start();
 			h.subscribed = true;
 		}
 		return true;
