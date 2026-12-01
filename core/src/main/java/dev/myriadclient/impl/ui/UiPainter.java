@@ -506,7 +506,11 @@ final class UiPainter {
 				rows.add(l);
 			}
 		}
-		float x = Math.min(wm.mouseX + 8, wm.screenW - tw - 10), y = Math.min(wm.mouseY + 10, wm.screenH - th - 4);
+		// Below and right of the cursor; where that doesn't fit, above it or left of it, never over it (pushed up over
+		// the cursor's row near the bottom, it hid the arrow being clicked there).
+		float bw = tw + 8;
+		float x = wm.mouseX + 8 + bw <= wm.screenW - 2 ? wm.mouseX + 8 : Math.max(2, wm.mouseX - 8 - bw);
+		float y = wm.mouseY + 10 + th <= wm.screenH - 4 ? wm.mouseY + 10 : Math.max(2, wm.mouseY - 6 - th);
 		// The theme's window look, as the launcher has it: its backdrop, background, rounding (smaller, as it's small) and border.
 		float r = Math.min(theme.rounding.get(), 6);
 		c.backdrop(x, y, tw + 8, th, r, 1);
