@@ -17,6 +17,32 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.17.0
+
+Tools picked for an enchantment, the Myriad cape for others only, and tooltips that stay off the cursor.
+
+### API
+
+- **`Breaking.Options.preferredEnchantment()`** and **`withPreferredEnchantment(...)`**: with auto tool on, the fastest
+  tool that mines the block and has this enchantment goes first (Silk Touch for the block itself, Fortune for more
+  drops), taken from the inventory when it isn't on the hotbar. Null, the default, keeps the fastest tool.
+- **`GlideHold.chunkKnown(x, z)`**: whether the anti-cheat counts a chunk as one the client has. While a hold keeps
+  Grim's pings back, chunks that arrive meanwhile aren't counted until the answers go out, and Grim sets you back for
+  standing in one.
+- **`PlacementSettings(group, airPlaceByDefault)`**: Air Place on by default, for a module that rarely works without
+  it.
+- **`ThemeSettings.myriadCapeSelf`**: the setting below.
+
+### Cosmetics
+
+- **Cape On Yourself** (Theme > Cosmetics, under Myriad Cape): turn it off and Myriad players near you still see
+  Myriad's cape on you, while you keep seeing your own Minecraft cape.
+
+### Fixes
+
+- **Tooltips never cover the cursor.** Near the right or bottom edge a tooltip was pushed back over the cursor and hid
+  what was under it, such as a row's expand arrow. It now opens left of or above the cursor there.
+
 ## 2.16.0
 
 Background effects can be a theme's default, and know their own window everywhere. Fixes for themed screens.
