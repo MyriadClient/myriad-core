@@ -61,9 +61,12 @@ public final class MyriadCape {
 		return enabled() ? parts | BIT : parts & ~BIT;
 	}
 
-	/** Whether this player wears Myriad's cape: yourself by your setting, anyone else by the bit their client reports. */
+	/**
+	 * Whether this player wears Myriad's cape: yourself by your settings (on, and shown on yourself: off, others still
+	 * see it but you see your own), anyone else by the bit their client reports.
+	 */
 	public static boolean wears(AbstractClientPlayer player) {
-		if (player instanceof LocalPlayer) return enabled();
+		if (player instanceof LocalPlayer) return enabled() && ((WindowManager) Myriad.ui()).theme().myriadCapeSelf.get();
 		return (player.getEntityData().get(Avatar.DATA_PLAYER_MODE_CUSTOMISATION) & BIT) != 0;
 	}
 

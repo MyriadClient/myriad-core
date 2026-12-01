@@ -271,6 +271,14 @@ public final class ThemeSettings {
 			if (mc.player != null) mc.options.broadcastOptions();
 		}).build();
 	/**
+	 * See Myriad's cape on yourself too. Off, you see your own Minecraft cape while Myriad players near you still see
+	 * Myriad's (with {@link #myriadCape} on).
+	 */
+	@ApiStatus.AvailableSince("2.17")
+	public final BoolSetting myriadCapeSelf = spCosmetics.bool("Cape On Yourself")
+		.description("See Myriad's cape on yourself too. Off: you keep seeing your own Minecraft cape, while Myriad players near you still see Myriad's.")
+		.defaultValue(true).visible(myriadCape::get).build();
+	/**
 	 * Screens in the theme: Myriad's own title screen, your inventory and the storage screens, and Minecraft's other
 	 * screens too (menus, settings, the disconnect screen, other mods' screens), as far as they're made of Minecraft's
 	 * widgets (buttons, sliders, checkboxes, text boxes, lists, scrollbars, tabs) and backgrounds; their layouts stay
