@@ -98,16 +98,21 @@ public final class AddonLoader {
 
 	/** Best-effort owner of a class: the addon whose entrypoint package is the longest prefix of its name. */
 	public String ownerOf(Class<?> klass) {
-		String name = klass.getName();
+		String addon = addonOf(klass.getName());
+		return addon != null ? addon : klass.getName();
+	}
+
+	/** The addon whose entrypoint package is the longest prefix of {@code className}, or null if none's is. */
+	public @Nullable String addonOf(String className) {
 		String best = null;
 		int bestLen = -1;
 		for (Map.Entry<String, String> e : packages.entrySet()) {
-			if (name.startsWith(e.getKey()) && e.getKey().length() > bestLen) {
+			if (className.startsWith(e.getKey()) && e.getKey().length() > bestLen) {
 				best = e.getValue();
 				bestLen = e.getKey().length();
 			}
 		}
-		return best != null ? best : name;
+		return best;
 	}
 
 	public void registerTags() {

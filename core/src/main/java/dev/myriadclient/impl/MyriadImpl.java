@@ -197,6 +197,8 @@ public final class MyriadImpl implements MyriadApi {
 		// First, so a crash while addons start counts.
 		safeMode = new SafeMode(config.root().resolve(".running"), System.currentTimeMillis());
 		wireServices();
+		// Before the addons start, so what they say while starting is kept too.
+		notifications.keepHistoryIn(config.root().resolve("notifications.json"));
 
 		addonLoader.discover();
 		addonLoader.registerTags();
@@ -378,6 +380,11 @@ public final class MyriadImpl implements MyriadApi {
 
 	@Override
 	public Notifications notifications() {
+		return notifications;
+	}
+
+	/** Core's toasts and their history. */
+	public NotificationManager notificationManager() {
 		return notifications;
 	}
 

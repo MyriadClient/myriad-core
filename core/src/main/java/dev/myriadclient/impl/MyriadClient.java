@@ -151,6 +151,7 @@ public class MyriadClient implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			bus.post(ShutdownEvent.INSTANCE);
 			myriad.configImpl().shutdown();
+			myriad.notificationManager().history().saveNow();
 			myriad.stoppedCleanly();
 		});
 	}

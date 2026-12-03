@@ -178,6 +178,9 @@ single key, like Right Shift, bind **Open Menu** there or under Keybindings → 
     theme, on the title screen's background; off, they're Minecraft's own.
 - **Profiler** (a window from the launcher): milliseconds per second spent by every module, service and listener in
   tick, render and other handlers, so a slow addon is a glance away. Timing runs only while it's open.
+- **Notifications** (a window from the launcher): every toast Myriad showed, as it showed (coordinates hidden), newest
+  first, kept across sessions for a week (the last 500) in `.minecraft/myriad/notifications.json`. Search it, filter
+  by where it came from and by level, or clear it.
 
 Default shortcuts follow [Omarchy](https://omarchy.org)'s tiling bindings. The mod key stands in for Super, which
 Hyprland keeps for itself, and defaults to **Alt** (change it in Theme → Preferences):

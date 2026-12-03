@@ -36,7 +36,8 @@ public interface Notifications {
 	 * Shows a notification. A notification with the same non-null {@code key} replaces the previous one instead of
 	 * stacking (useful for repeated status updates). Sent again while it's still showing, the same notification (title,
 	 * message and level, no key) is counted on the one showing ("×3") and stays up longer, instead of stacking. At most
-	 * six show at once; the oldest goes first. Also posted as a {@code NotificationEvent}, with coordinates hidden.
+	 * six show at once; the oldest goes first. Also posted as a {@code NotificationEvent}, with coordinates hidden, and
+	 * kept as it showed in the player's Notifications window for a week.
 	 *
 	 * @param durationMs how long it stays up, in milliseconds
 	 * @param key what it replaces, or null to stack

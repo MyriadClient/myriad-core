@@ -43,6 +43,7 @@ public final class CorePanels {
 	public static final MyriadId WHEEL = MyriadId.of("myriad", "wheel");
 	public static final MyriadId PREVIEW = MyriadId.of("myriad", "preview");
 	public static final MyriadId RENDER = MyriadId.of("myriad", "render");
+	public static final MyriadId NOTIFICATIONS = MyriadId.of("myriad", "notifications");
 
 	private CorePanels() {
 	}
@@ -70,6 +71,7 @@ public final class CorePanels {
 		ctx.registerPanel(PanelType.builder(KEYBINDS, "Keybinds").icon("").factory(() -> new KeybindsPanel(wm)).build());
 		ctx.registerPanel(PanelType.builder(PROFILER, "Profiler").icon("\uf0e4").factory(ProfilerPanel::new).build());
 		ctx.registerPanel(PanelType.builder(JOBS, "Jobs").icon("\uf0ae").factory(JobsPanel::new).build());
+		ctx.registerPanel(PanelType.builder(NOTIFICATIONS, "Notifications").icon(Icons.BELL).factory(NotificationsPanel::new).build());
 		ctx.registerPanel(PanelType.builder(JOBS_HUD, "Jobs").icon("\uf0ae").factory(JobsHud::new).hud().build());
 		ctx.registerPanel(PanelType.builder(SHARE, "Share").icon("\uf1e0").factory(SharePanel::new).build());
 		ctx.registerPanel(PanelType.builder(HOOKS, "Hooks").icon("\uf1e6").factory(HooksPanel::new).build());
