@@ -39,6 +39,12 @@ final class BreakJob {
 	long sentMs;
 	float progress;
 	boolean acked, finishLater;
+	/**
+	 * Started with a tool the server mines it with at once (its own Efficiency) though Grim doesn't credit that yet: the
+	 * server may have broken it already, so the finish waits for its answer to the start ({@link #startAnswered}).
+	 */
+	boolean maybeBrokenAtStart;
+	volatile boolean startAnswered;
 
 	BreakJob(Object owner, BlockPos pos, int priority, Breaking.Options options, Block block, long order) {
 		this.owner = owner;

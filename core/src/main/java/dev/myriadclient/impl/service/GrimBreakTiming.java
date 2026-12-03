@@ -16,6 +16,9 @@ import net.minecraft.core.BlockPos;
  * Air breaks at once (its damage is infinite, so its time is 0), and Grim neither checks that a finish is for the block
  * it was timing nor, on servers with ViaVersion, skips starts on air: after a start on air, any finish passes. That's
  * the decoy start 2b2t clients send (see {@code Breaking.Mode.FAST_GRIM}).
+ * <p>
+ * A decoy is a start like any other to the start-too-soon balance: 275 ms or more after the last finish, each one takes
+ * 10% off it. So decoys sent while a slow block mines pay off what quick starts cost ({@link #drainWorth}).
  */
 final class GrimBreakTiming {
 	/** A start at least this long after the last finish counts as spaced out. */
@@ -93,6 +96,16 @@ final class GrimBreakTiming {
 	/** Whether a start sent straight after a finish (double break's next block) keeps that balance under the margin. */
 	boolean startOkRightAfterFinish() {
 		return delayBalance + FULL_GAP_MS <= DELAY_BUDGET;
+	}
+
+	/**
+	 * Whether a decoy start sent now would pay the start-too-soon balance down, and it's worth one: it's been 275 ms or
+	 * more since the last finish (so a start takes 10% off rather than adding), and the balance is above what leaves
+	 * room for two quick starts in a row (a finish and the next block straight after it, then double break's early
+	 * finish of that one and the block after).
+	 */
+	boolean drainWorth(long now) {
+		return now - lastFinishMs >= GAP_MS && delayBalance > DELAY_BUDGET - 2 * FULL_GAP_MS;
 	}
 
 	private double predictedMs() {

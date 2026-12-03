@@ -270,6 +270,122 @@ class BreakingHarnessTest {
 	}
 
 	/**
+	 * A row of slow blocks with Fast Grim's double break, against a server that parks an early finish in its one delayed
+	 * slot and breaks it there once it reaches 100%, and Grim 2.3.74's FastBreak replayed as its source has it. Every
+	 * start within 275 ms of a finish adds {@code 300 - gap} to its start balance and every later one takes 10% off,
+	 * decoys included; so decoys sent while a block mines (once 275 ms have passed) pay off what the quick starts of
+	 * double break cost, and double break keeps going. No decoy shares a tick with another break packet.
+	 */
+	@Test
+	void decoysWhileMiningKeepDoubleBreakGoingUnderGrimsStartBalance() {
+		try (Harness h = Harness.start()) {
+			Myriad.antiCheat().choose(AntiCheat.Profile.GRIM_2B2T);
+			for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) h.level.set(new BlockPos(x, 0, z), Blocks.STONE.defaultBlockState());
+			List<BlockPos> blocks = new ArrayList<>();
+			for (int x = -2; x <= 2; x++) {
+				for (int z = -2; z <= 2; z++) {
+					if (Math.abs(x) + Math.abs(z) != 2 || blocks.size() >= 8) continue;
+					BlockPos p = new BlockPos(x, 1, z);
+					h.level.set(p, Blocks.ENDER_CHEST.defaultBlockState());
+					blocks.add(p);
+				}
+			}
+			h.standAt(0.5, 1, 0.5, 0, 30).give(0, new ItemStack(Items.DIAMOND_PICKAXE));
+			double damage = Blocks.ENDER_CHEST.defaultBlockState().getDestroyProgress(h.player, h.level, blocks.getFirst());
+			Breaking.Options options = Breaking.Options.forServer().withMode(Breaking.Mode.FAST_GRIM).withDoubleBreak(true)
+				.withSwing(false).withWaitForServer(true);
+			h.everyTick(() -> {
+				for (BlockPos p : blocks) if (!h.level.getBlockState(p).isAir()) Myriad.breaking().breakBlock(this, p, 0, options);
+			});
+
+			// The server: the start it remembers, and its delayed slot. Grim: FastBreak's target and balances.
+			BlockPos serverPos = null, parked = null;
+			int serverStart = 0, parkedDue = 0;
+			double grimDamage = 0, breakBalance = 0, delayBalance = 0, worstBreak = 0, worstDelay = 0;
+			long grimStart = 0, lastFinish = Long.MIN_VALUE / 2;
+			boolean timing = false;
+			int broken = 0, parks = 0, decoys = 0, refused = 0, shared = 0, t = 0;
+			for (; t < 1500 && broken < blocks.size(); t++) {
+				if (parked != null && h.currentTick() >= parkedDue) {
+					h.serverBlock(parked, Blocks.AIR.defaultBlockState());
+					parked = null;
+					broken++;
+				}
+				h.tick();
+				int digs = 0;
+				boolean decoyThisTick = false;
+				for (Harness.Sent s : h.sent()) {
+					if (s.tick() != h.currentTick() || !(s.packet() instanceof ServerboundPlayerActionPacket p)) continue;
+					long now = s.tick() * Harness.TICK_MS;
+					switch (p.getAction()) {
+						case START_DESTROY_BLOCK -> {
+							digs++;
+							long gap = now - lastFinish;
+							if (gap >= 275) delayBalance *= 0.9;
+							else delayBalance += 300 - gap;
+							worstDelay = Math.max(worstDelay, delayBalance);
+							boolean cancel = delayBalance > 1000;
+							delayBalance = Math.clamp(delayBalance, -1000, 1000);
+							grimStart = now - (timing ? 0 : 50);
+							timing = true;
+							if (p.getPos().getY() > 300) {
+								// A decoy above the build limit: Grim times air, the server ignores it ("too high").
+								decoys++;
+								decoyThisTick = true;
+								grimDamage = Double.POSITIVE_INFINITY;
+								h.ack(p.getSequence());
+							} else if (cancel) {
+								refused++;
+								h.serverBlock(p.getPos(), h.level.getBlockState(p.getPos())).ack(p.getSequence());
+							} else {
+								grimDamage = damage;
+								serverPos = p.getPos();
+								serverStart = s.tick();
+								h.ack(p.getSequence());
+							}
+						}
+						case STOP_DESTROY_BLOCK -> {
+							digs++;
+							double diff = Math.ceil(1 / grimDamage) * 50 - (now - grimStart);
+							breakBalance = Math.clamp(breakBalance, -1000, 1000);
+							if (diff < 25) breakBalance *= 0.9;
+							else breakBalance += diff;
+							worstBreak = Math.max(worstBreak, breakBalance);
+							grimStart = lastFinish = now;
+							if (breakBalance > 1000) {
+								refused++;
+								h.serverBlock(p.getPos(), h.level.getBlockState(p.getPos())).ack(p.getSequence());
+							} else if (!p.getPos().equals(serverPos)) {
+								h.ack(p.getSequence());
+							} else if (damage * (s.tick() - serverStart + 1) >= 0.7) {
+								h.serverBlock(p.getPos(), Blocks.AIR.defaultBlockState()).ack(p.getSequence());
+								serverPos = null;
+								broken++;
+							} else if (parked == null) {
+								parked = p.getPos();
+								parkedDue = serverStart + (int) Math.ceil(1 / damage) - 1;
+								serverPos = null;
+								parks++;
+								h.ack(p.getSequence());
+							} else {
+								h.ack(p.getSequence());
+							}
+						}
+						default -> {
+						}
+					}
+				}
+				if (decoyThisTick && digs > 1) shared++;
+			}
+			System.out.println("[double break] " + broken + " of " + blocks.size() + " ender chests in " + t + " ticks, " + parks + " parked, "
+				+ decoys + " decoys, " + refused + " refused, highest balances " + Math.round(worstBreak) + " (finishes) / " + Math.round(worstDelay) + " (starts)");
+			assertEquals(blocks.size(), broken, "broke " + broken + " of " + blocks.size() + " in " + t + " ticks");
+			assertEquals(0, refused, "Grim refused " + refused + " dig packets");
+			assertEquals(0, shared, shared + " ticks sent a decoy with another break packet");
+		}
+	}
+
+	/**
 	 * A finish the server sends the block back on (Grim cancelled it) is refused, not one the server goes on to finish
 	 * by itself (that comes with no update): the block is finished again as soon as Grim's timing lets it, not after
 	 * waiting out the time the server would have taken plus its grace (about 2 seconds).

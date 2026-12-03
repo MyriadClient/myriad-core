@@ -111,6 +111,8 @@ public final class BreakManager implements Breaking {
 	private final GrimBreakTiming grim = new GrimBreakTiming();
 	/** The tick the last decoy went out: a finish waits for the next, and there's never more than one a tick. */
 	private int decoyTick = Integer.MIN_VALUE;
+	/** The tick the last start or finish went out, from anyone: a decoy sent to pay Grim's balance down never shares one. */
+	private int digTick = Integer.MIN_VALUE;
 	/**
 	 * The block the server is finishing by itself, if any. It has room for one: while it's taken, an early finish is
 	 * ignored, so double break waits for it to clear (the block there changes) before using it again.
@@ -260,8 +262,14 @@ public final class BreakManager implements Breaking {
 		if (e.isCancelled() || mc.player == null || mc.level == null) return;
 		long now = Clock.millis();
 		switch (e.packet()) {
-			case ServerboundPlayerActionPacket p when p.getAction() == Action.START_DESTROY_BLOCK -> grim.started(p.getPos(), grimDamage(p.getPos()), now);
-			case ServerboundPlayerActionPacket p when p.getAction() == Action.STOP_DESTROY_BLOCK -> grim.finished(now);
+			case ServerboundPlayerActionPacket p when p.getAction() == Action.START_DESTROY_BLOCK -> {
+				grim.started(p.getPos(), grimDamage(p.getPos()), now);
+				digTick = tick;
+			}
+			case ServerboundPlayerActionPacket p when p.getAction() == Action.STOP_DESTROY_BLOCK -> {
+				grim.finished(now);
+				digTick = tick;
+			}
 			case ServerboundMovePlayerPacket m -> {
 				sampleGrim();
 				grimOnGround = m.isOnGround();
@@ -432,14 +440,17 @@ public final class BreakManager implements Breaking {
 			int slot = tools.slotFor(p.options, state, p.pos);
 			// What the server credits the tool with at the finish: Efficiency only once it has held it a while.
 			float rate = tools.rate(state, p.pos, slot);
-			boolean done;
+			boolean done, answerDue = true;
 			if (p.packet()) {
 				// The server takes a finish once 70% of the time has passed (ticks it has run since the start). Plain
 				// fast mode stops there; the others also wait for Grim's timing to allow it (finishing early only
 				// while its allowance lasts), and Fast Grim spends a decoy start when it doesn't.
 				float elapsed = (tick - p.started) * tpsFactor();
 				p.progress = rate * (elapsed + 1) / PACKET_THRESHOLD;
-				done = rate * (elapsed + 1) >= PACKET_THRESHOLD && (p.options.mode() == Mode.FAST || budget(1) && grimLets(p));
+				// One the server may have broken at the start waits for its answer (a round trip at most): if it's gone, no
+				// finish is sent at all (it would be a break of air, Grim's AirLiquidBreak, and a packet for nothing).
+				answerDue = !p.maybeBrokenAtStart || p.startAnswered || Clock.millis() - p.startedMs > BreakTools.efficiencyWindowMs();
+				done = answerDue && rate * (elapsed + 1) >= PACKET_THRESHOLD && (p.options.mode() == Mode.FAST || budget(1) && grimLets(p));
 			} else {
 				p.progress += rate;
 				done = p.progress >= 1;
@@ -450,7 +461,7 @@ public final class BreakManager implements Breaking {
 			if (done && budget(1) && aim.canAct(p)) {
 				tools.withTool(slot, () -> finishWith(p, Action.STOP_DESTROY_BLOCK, true, p.packet()));
 				if (p.packet()) rebreakReady = true;
-			} else if (!done && p.fast() && p.options.doubleBreak() && serverDelayedPos == null) {
+			} else if (!done && answerDue && p.fast() && p.options.doubleBreak() && serverDelayedPos == null) {
 				BreakJob next = nextToStart(true);
 				// Grim: the early finish has to pass its timing (a decoy first if not), and the next start, straight
 				// after it, its start-too-soon allowance.
@@ -468,6 +479,7 @@ public final class BreakManager implements Breaking {
 					swing(p);
 				}
 			}
+			if (primary == p && p.grim() && !done) decoyAhead(p, rate);
 		}
 		if (delayed != null) {
 			int stage = (int) Math.min(9, 10f * (tick - delayed.started) / Math.max(1, delayed.due - delayed.started));
@@ -503,6 +515,27 @@ public final class BreakManager implements Breaking {
 		return false;
 	}
 
+	/**
+	 * Fast Grim: a decoy start while {@code p} mines, in a tick with no other break packet, where one pays. Once 275 ms
+	 * have passed since the last finish, while another block waits, it takes 10% off Grim's start-too-soon balance, so
+	 * that block (and double break) can start straight after this one finishes. A tick before a finish that would need
+	 * one, it lets the finish go on time instead of a tick late. Either way Grim times air from then on, so the finish
+	 * passes.
+	 */
+	private void decoyAhead(BreakJob p, float rate) {
+		if (decoyTick == tick || digTick == tick || !budget(3)) return;
+		long now = Clock.millis();
+		boolean payDown = grim.drainWorth(now) && othersWaiting(p);
+		float nextElapsed = (tick + 1 - p.started) * tpsFactor();
+		boolean finishNext = rate * (nextElapsed + 1) >= PACKET_THRESHOLD && !grim.finishOk(now + 50) && grim.startOk(now);
+		if (payDown || finishNext) decoyStart(p);
+	}
+
+	private boolean othersWaiting(BreakJob p) {
+		for (BreakJob j : jobs) if (j != p && j.phase == BreakJob.Phase.QUEUED) return true;
+		return false;
+	}
+
 	/** The first waiting block that takes more than one hit and can be started now; double break wants packet mode. */
 	private BreakJob nextToStart(boolean forDoubleBreak) {
 		for (BreakJob j : jobs) {
@@ -527,6 +560,7 @@ public final class BreakManager implements Breaking {
 		tools.withTool(slot, () -> {
 			Packets.sendSequenced(j.pos, seq -> new ServerboundPlayerActionPacket(Action.START_DESTROY_BLOCK, j.pos, j.face, seq))
 				.thenAccept(answered -> {
+					j.startAnswered = true;
 					// Refused (Grim cancels it and sends the block back): the server has no start here, so a finish alone
 					// would be ignored however long it waited. Forget it; asked again, it starts afresh.
 					if (j.phase != BreakJob.Phase.MINING || j.result.isDone() || !refused(j)) return;
@@ -539,6 +573,9 @@ public final class BreakManager implements Breaking {
 		j.started = tick;
 		j.startedMs = Clock.millis();
 		j.progress = 0;
+		j.startAnswered = false;
+		// Paper mines with the tool's own Efficiency (an instant break for it), where Grim credits it a round trip late.
+		j.maybeBrokenAtStart = slot >= 0 && Mining.delta(state, j.pos, slot) >= 1 && tools.rate(state, j.pos, slot) < 1;
 		primary = j;
 		rebreakPos = j.pos;
 		rebreakStart = tick;
@@ -670,11 +707,17 @@ public final class BreakManager implements Breaking {
 	/**
 	 * Swings with a break packet, as vanilla does (Grim's NoSwingBreak, experimental, flags one without): shown if the
 	 * options want the hand to swing, otherwise only sent, unless a swing already went out this tick, or the server
-	 * doesn't check swings (2b2t, live 2026-11-24: breaks without one all went in).
+	 * doesn't check swings (2b2t, live 2026-11-24: breaks without one all went in). One packet a tick either way: a
+	 * shown swing in a tick that has had one only moves the hand, so twenty breaks in a tick aren't twenty more packets
+	 * (Paper counts every packet: see PacketLimiter).
 	 */
 	private void swing(BreakJob j) {
-		if (j.options.swing()) Interactions.swing(InteractionHand.MAIN_HAND);
-		else if (swungTick != tick && mc.getConnection() != null && AntiCheat.inEffect().checksSwings()) mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
+		if (j.options.swing()) {
+			if (swungTick == tick && mc.player != null) mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getInteractAnimation(), false);
+			else Interactions.swing(InteractionHand.MAIN_HAND);
+		} else if (swungTick != tick && mc.getConnection() != null && AntiCheat.inEffect().checksSwings()) {
+			mc.getConnection().send(ServerboundPunchPacket.INSTANCE);
+		}
 	}
 
 	/** Vanilla's pause after a finish is over, in ticks and in real time. */
