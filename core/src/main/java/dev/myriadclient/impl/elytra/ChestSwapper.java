@@ -142,6 +142,8 @@ final class ChestSwapper {
 		// The elytra goes on with a click; the chestplate with a use. Grim takes a click into its copy of your inventory
 		// at once, and with a chestplate there it expects no glide: the client gliding on through the hold is set back.
 		// A use only reaches its copy with the server's answer, which comes with the server's stop the hold holds back.
+		// (The elytra by a use as well, saving the click, was tried 2026-12-01: Grim 2.3.74 set the glide back now and
+		// then, also with the start in the same tick.)
 		if (!elytraWorn() && clicks() && (index == Slots.OFF_HAND ? Myriad.inventory().swapWithOffhand(Slots.CHEST) : Myriad.inventory().move(Slots.CHEST, index))) {
 			clickSwaps++;
 			return true;

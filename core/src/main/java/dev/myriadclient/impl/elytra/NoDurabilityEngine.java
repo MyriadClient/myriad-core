@@ -135,7 +135,8 @@ final class NoDurabilityEngine implements NoDurability {
 	private long startMs;
 	private volatile boolean setBack;
 	private boolean recovering, confirming;
-	private int lostStarts;
+	/** Starts lost while swapping (made again), and after it stopped (the glide ended to open again). */
+	private int lostStarts, lostAfterStop;
 	/** Setbacks in a row while swapping (each soon after the last), ticks since the last, and ticks left standing down. */
 	private int setbacksInARow, sinceSetback = Integer.MAX_VALUE, standDown, standDowns;
 
@@ -199,7 +200,7 @@ final class NoDurabilityEngine implements NoDurability {
 
 	/**
 	 * The engine that runs, of those enabled: the last enabled for a pilot's flight (a flight's own, such as an addon's
-	 * auto flight), else the last enabled (one that keeps the elytra whoever flies, like Essentials' Elytra Swap).
+	 * auto flight), else the last enabled (one that keeps the elytra whoever flies, like Essentials' Elytra Tweaks).
 	 */
 	private static @Nullable NoDurabilityEngine active() {
 		NoDurabilityEngine last = null, pilot = null;
@@ -252,6 +253,7 @@ final class NoDurabilityEngine implements NoDurability {
 		}
 		breaks.end();
 		if (!swapping) {
+			catchLostStart(p);
 			arm(p);
 			return;
 		}
@@ -403,6 +405,21 @@ final class NoDurabilityEngine implements NoDurability {
 		setBack = true;
 	}
 
+	/**
+	 * After the swapping stopped (finished, or standing down after setbacks): the start it ended on went nowhere, so the
+	 * server isn't gliding you, and as its stop came long ago (kept off the client then) it won't say so again. The client
+	 * gliding on would be set back every few ticks until you land, hurt by every block fallen meanwhile. So the glide ends
+	 * here as the server's stop would have ended it, and opens again the way vanilla opens one ({@link GlideCatch}, or the
+	 * flight's own start).
+	 */
+	private void catchLostStart(LocalPlayer p) {
+		if (startMs == 0 || !p.isFallFlying() || p.onGround() || !GlideHolder.serverStopped() || !startLost()) return;
+		startMs = 0;
+		lostAfterStop++;
+		fly.info("The glide didn't start again: opening the elytra afresh");
+		p.stopFallFlying();
+	}
+
 	/** Whether the last start has had time to come back as a glide from the server, and hasn't. */
 	private boolean startLost() {
 		return startMs > 0 && Clock.millis() - startMs > Myriad.server().ping() + 150 && !GlideHolder.glidingSince(startMs);
@@ -455,18 +472,19 @@ final class NoDurabilityEngine implements NoDurability {
 	 * rocket is used while the server takes it, and with {@code swapBack} the chestplate goes back on a couple of ticks
 	 * later.
 	 */
-	private void restart(boolean swapBack) {
+	private boolean restart(boolean swapBack) {
 		equipping = false;
 		GlideHolder.release(this);
 		if (!ChestSwapper.startGlide()) {
 			finish();
-			return;
+			return false;
 		}
 		if (rocketWanted) fireRocket();
 		startNow = true;
 		sinceStart = 0;
 		startMs = Clock.millis();
 		if (swapBack) ChestSwapper.swap();
+		return true;
 	}
 
 	void finish() {
@@ -503,9 +521,9 @@ final class NoDurabilityEngine implements NoDurability {
 		}
 		swapping = finishing = equipping = recovering = confirming = false;
 		armTicks = 0;
-		if (inAir && cleared) {
-			restart(false);
-		} else {
+		// Starting again if the server stopped the glide; with no elytra to start it on, the glide ends here instead (the
+		// stop was kept off the client and won't come again).
+		if (!(inAir && cleared && restart(false))) {
 			GlideHolder.release(this);
 			ChestSwapper.restoreElytra();
 			// The server had stopped the glide: so does the client, where you are.
