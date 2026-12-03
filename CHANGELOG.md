@@ -17,6 +17,31 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.18.0
+
+A Notifications window, and breaking that keeps clear of Paper's packet limit. The API is unchanged.
+
+### Notifications
+
+- **Notifications** (a window from the launcher): every toast Myriad showed, as it showed (coordinates hidden), newest
+  first, kept across sessions for a week (the last 500) in `.minecraft/myriad/notifications.json`. Search it, filter
+  it by where it came from and by level, or clear it.
+
+### Fixes
+
+- **No kick for breaking a lot at once.** Paper also limits all packets together, and kicks past it. Breaks and
+  placements now wait while the last few seconds come near that limit, so a module breaking a wall of netherrack
+  spreads it out instead.
+- **No finish for a block that's already gone.** With a tool whose own Efficiency breaks a block at once, the server
+  may break it at the start, before Grim credits the enchantment. The finish now waits for the server's answer to the
+  start, and isn't sent at all for air (Grim flags a break of air).
+- **Fast Grim starts the next block sooner:** decoy starts sent while a slow block mines pay Grim's start-too-soon
+  balance down, so the next block (and double break) can start straight after.
+- **One swing packet a tick**, however many blocks break in it.
+- **No Durability:** when swapping stops on a glide start the server never took, the glide now ends and opens afresh,
+  instead of gliding on alone and being set back every few ticks until you land.
+- **`.set <module> <setting> ""`** empties a text setting.
+
 ## 2.17.0
 
 Tools picked for an enchantment, the Myriad cape for others only, and tooltips that stay off the cursor.
