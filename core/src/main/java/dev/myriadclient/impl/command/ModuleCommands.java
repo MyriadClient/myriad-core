@@ -11,6 +11,7 @@ import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.module.ModuleGroup;
 import dev.myriadclient.api.setting.KeybindSetting;
 import dev.myriadclient.api.setting.Setting;
+import dev.myriadclient.api.setting.StringSetting;
 import dev.myriadclient.api.util.Texts;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -176,6 +177,8 @@ final class ModuleCommands {
 
 	/** Like the UI: while something lays a value over this setting (a control panel that's on), the edit is its. */
 	private static <T> boolean setOrEdit(Setting<T> s, String input) {
+		// A command can't end on nothing: "" is how a text setting is emptied.
+		if (s instanceof StringSetting && input.equals("\"\"")) input = "";
 		if (!s.isOverridden()) return s.parse(input);
 		T v = s.decode(input);
 		if (v == null) return false;
