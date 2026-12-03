@@ -5,9 +5,10 @@
 #   tools/library-review jobs                        the API's job queue: builds, check runs, website deploys, and why one failed
 #   tools/library-review show <n>                    one submission: its report, findings, and (closed source) its source
 #   tools/library-review accept <n>                  build a new closed-source addon (it waits until accepted)
-#   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite|--public]
+#   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite|--public] [--revision <r>]
 #                                                    list a new addon (or re-list one: new build logic, accepted findings),
-#                                                    then sign this version too
+#                                                    then sign this version too (--revision: only where the API can't say
+#                                                    which revision is held)
 #   tools/library-review approve-version <n>         sign a version that waited for review
 #   tools/library-review reject <n> <reason...>      turn a submission down (the developer sees the reason)
 #   tools/library-review upload-jar <id> <version> <jar>  hand an invite-only release's signed jar to the API (a retry)
@@ -131,7 +132,9 @@ show)
 		if [[ -n $(field .built "$r") ]]; then
 			if [[ $(field .built "$r") == $(field .sha256 "$r") ]]; then echo "  matches what its build made"; else echo "  DOESN'T match what its build made ($(field .built "$r"))"; fi
 			# The build ran the addon's own build logic: until a person has read it, it could have reported any hash.
-			listed_build=$(curl -fsS "$API/v1/index.json" | jq -r --arg id "$(field .id "$r")" '.body | fromjson | .addons[] | select(.listing.id == $id) | .listing.build' 2>/dev/null || true)
+			listed_build=""
+			[[ $(field .listing "$s") == "$(field .id "$r")" ]] && listed_build=$(field .listingBuild "$s")
+			[[ -n $listed_build ]] || listed_build=$(curl -fsS "$API/v1/index.json" | jq -r --arg id "$(field .id "$r")" '.body | fromjson | .addons[] | select(.listing.id == $id) | .listing.build' 2>/dev/null || true)
 			[[ -n $listed_build && $listed_build == $(field .buildHash "$r") ]] \
 				|| echo "  The build logic isn't one you've approved: that match proves nothing until you've read build.gradle, settings, gradle.properties and the wrapper."
 		fi
@@ -182,10 +185,11 @@ reject)
 approve-version | approve-listing)
 	[[ $# -ge 1 ]] || usage
 	n=$1; shift
-	accepted=(); listing_only=0; invite=0; public=0
+	accepted=(); listing_only=0; invite=0; public=0; revision_given=""
 	while [[ $# -gt 0 ]]; do
 		case $1 in
 			--accept) accepted+=("$2"); shift 2 ;;
+			--revision) [[ ${2:-} =~ ^[1-9][0-9]{0,8}$ ]] || usage; revision_given=$2; shift 2 ;;
 			--listing-only) listing_only=1; shift ;;
 			--invite) invite=1; shift ;;
 			--public) public=1; shift ;;
@@ -224,8 +228,20 @@ approve-version | approve-listing)
 	if [[ $cmd == approve-listing ]]; then
 		buildhash=$(field .buildHash "$r"); owner=$(field .ownerId "$s"); repo_id=$(field .repoId "$s")
 		[[ $buildhash =~ ^[0-9a-f]{64}$ && $owner =~ ^[0-9]+$ && $repo_id =~ ^[0-9]+$ ]] || die "the submission lacks its build hash or repository"
-		revision=$(curl -fsS "$API/v1/index.json" | jq -r '.body | fromjson | .addons[] | select(.listing.id == "'"$id"'") | .listing.revision' || true)
-		revision=$(( ${revision:-0} + 1 ))
+		# The revision held now, from the API's own record (an unlisted invite-only listing isn't in the public index),
+		# else from the index; one held but not known is never guessed at: the API refuses a revision that isn't newer.
+		revision=""
+		[[ $(field .listing "$s") == "$id" ]] && revision=$(field .listingRevision "$s")
+		[[ -n $revision ]] || revision=$(curl -fsS "$API/v1/index.json" | jq -r '.body | fromjson | .addons[] | select(.listing.id == "'"$id"'") | .listing.revision' || true)
+		if [[ -n $revision_given ]]; then
+			[[ -z $revision || $revision_given -gt $revision ]] || die "$id is at revision $revision already: --revision has to be newer"
+			revision=$revision_given
+		elif [[ -z $revision && -n $(field .listing "$s") ]]; then
+			die "$(field .listing "$s" | clean) is listed already, but its revision isn't known here: give the next one with --revision <n>"
+		else
+			[[ $revision =~ ^[0-9]{1,9}$ || -z $revision ]] || die "odd revision: $revision"
+			revision=$(( ${revision:-0} + 1 ))
+		fi
 		fields=(id="$id" revision="$revision" owner-id="$owner" source="$builder" build="$buildhash" provides="$(jq -r '(.provides // []) | join(",")' <<<"$r")")
 		shown_repo=$(field .repo "$s")
 		if [[ $builder == closed ]]; then
