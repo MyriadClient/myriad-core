@@ -28,7 +28,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * place packets in a window starting at a packet, and silently drops the rest. Here it's the same 9 in any 300 ms
  * plus {@value #INTERACT_MARGIN_MS} ms for the packets bunching up on their way (any 9 the server sees inside 300 ms
  * then left at least that far apart; with 40 ms, 2b2t refused about one placement in 70 at the window's edge), about
- * 24 a second, and a burst of 9 (a surround) still goes at once. With
+ * 24 a second, and a burst of 9 (a surround) still goes at once. Every packet, of any kind, also counts towards
+ * Paper's limit on all of them ({@code packet-limiter.all-packets}, by default 500 a second over 7 seconds, a kick past
+ * it; a 2b2t client keeps under 1249 in 4 seconds): breaks and placements wait while the last {@value #ALL_WINDOW_MS}
+ * ms hold {@value #ALL_LIMIT}, each counted as {@value #ACTION_COST} for the swing and the anti-cheat's ping answer it
+ * brings, so a module breaking a wall of netherrack at once spreads it out instead of being kicked. With
  * Vanilla picked by hand (not just detected), none of this applies: a vanilla server limits none of them.
  * Thread-safe: every packet sent passes through here on whichever thread sends it.
  */
@@ -41,10 +45,17 @@ public final class PacketLimiter implements PacketLimits {
 	/** The last few clicks of the window, kept for urgent ones (a totem after a pop mid-sort). */
 	private static final int URGENT_RESERVE = 3;
 	private static final Map<Kind, Integer> LIMITS = Map.of(Kind.BLOCK_ACTION, 80, Kind.INVENTORY, INVENTORY_CEILING - URGENT_RESERVE);
+	/**
+	 * Every packet in the last {@link #ALL_WINDOW_MS}: breaks and placements wait while {@link #ALL_LIMIT} have gone, each
+	 * counted as {@link #ACTION_COST} (itself, the swing with it and the anti-cheat's ping it's answered with).
+	 */
+	private static final int ALL_LIMIT = 1000, ALL_WINDOW_MS = 4000, ACTION_COST = 3;
 	private static final Map<Kind, Integer> WINDOWS = Map.of(Kind.BLOCK_ACTION, WINDOW_MS,
 		Kind.INTERACT, PAPER_WINDOW_MS + INTERACT_MARGIN_MS, Kind.INVENTORY, 4500);
 
 	private final Map<Kind, SendWindow> sent = new EnumMap<>(Kind.class);
+	/** Every packet, whatever its kind (Paper's limit on all of them). */
+	private final RollingCount all = new RollingCount(ALL_WINDOW_MS, 4096);
 	/**
 	 * Clicks counted as they were made whose packet hasn't gone through the connection yet: it isn't counted again
 	 * there. Only the render thread clicks; reset after each click, so one Via sends itself (never seen) isn't kept.
@@ -72,8 +83,10 @@ public final class PacketLimiter implements PacketLimits {
 				}
 			}
 			record(Kind.INVENTORY);
+			all.record();
 			return;
 		}
+		all.record();
 		Kind kind = kindOf(packet);
 		if (kind != null) record(kind);
 	}
@@ -93,6 +106,7 @@ public final class PacketLimiter implements PacketLimits {
 	 */
 	public void recordClick() {
 		record(Kind.INVENTORY);
+		all.record();
 		synchronized (this) {
 			// One click at a time is made and sent; one left over (Via sent it, or the click was called off) is stale.
 			clicksAhead = 1;
@@ -106,7 +120,10 @@ public final class PacketLimiter implements PacketLimits {
 
 	@Override
 	public void count(Kind kind, int packets) {
-		for (int i = 0; i < packets; i++) record(kind);
+		for (int i = 0; i < packets; i++) {
+			record(kind);
+			all.record();
+		}
 	}
 
 	static Kind kindOf(Packet<?> packet) {
@@ -130,7 +147,13 @@ public final class PacketLimiter implements PacketLimits {
 	public boolean canSend(Kind kind, int packets) {
 		if (lifted()) return true;
 		if (urgentDepth.get() > 0) return kind != Kind.INVENTORY || used(kind) + packets <= INVENTORY_CEILING;
+		if (kind != Kind.INVENTORY && all.count() + packets * ACTION_COST > ALL_LIMIT) return false;
 		return used(kind) + packets <= limit(kind);
+	}
+
+	/** Packets of every kind sent in the last {@link #ALL_WINDOW_MS}. */
+	int usedAll() {
+		return all.count();
 	}
 
 	@Override

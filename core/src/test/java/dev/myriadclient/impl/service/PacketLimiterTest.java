@@ -4,6 +4,7 @@ import dev.myriadclient.api.service.PacketLimits.Kind;
 import dev.myriadclient.impl.util.Clock;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import net.minecraft.network.HashedStack;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.world.inventory.ContainerInput;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +46,27 @@ class PacketLimiterTest {
 		assertEquals(l.limit(Kind.INVENTORY), l.used(Kind.INVENTORY));
 		// Other kinds have their own budget.
 		assertTrue(l.canSend(Kind.INTERACT, 1));
+	}
+
+	@Test
+	void breaksAndPlacementsWaitUnderPapersLimitOnAllPackets() {
+		// Paper kicks past 500 packets a second over 7 seconds by default (2b2t clients keep under 1249 in 4): with 999
+		// packets of any kind sent in the last 4 seconds, a break (counted with its swing and ping answer) waits.
+		PacketLimiter l = limiter();
+		for (int i = 0; i < 997; i++) l.record(ServerboundClientTickEndPacket.INSTANCE);
+		assertEquals(997, l.usedAll());
+		assertTrue(l.canSend(Kind.BLOCK_ACTION, 1));
+		l.record(ServerboundClientTickEndPacket.INSTANCE);
+		assertFalse(l.canSend(Kind.BLOCK_ACTION, 1));
+		assertFalse(l.canSend(Kind.INTERACT, 1));
+		// Clicks have their own limit, which this one doesn't hold back.
+		assertTrue(l.canSend(Kind.INVENTORY, 1));
+		// They drop out exactly 4 seconds after they went.
+		now += 3999;
+		assertFalse(l.canSend(Kind.BLOCK_ACTION, 1), "not a millisecond early");
+		now += 1;
+		assertTrue(l.canSend(Kind.BLOCK_ACTION, 1));
+		assertEquals(0, l.usedAll());
 	}
 
 	@Test
