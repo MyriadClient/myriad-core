@@ -1,6 +1,7 @@
 package dev.myriadclient.harness;
 
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.player.Interactions;
 import dev.myriadclient.api.service.AntiCheat;
 import dev.myriadclient.api.service.Breaking;
 import net.minecraft.core.BlockPos;
@@ -8,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AmethystClusterBlock;
@@ -178,6 +180,44 @@ class BreakingHarnessTest {
 	 * landing counts a packet late; past a balance of 1000 the finish is cancelled and the block sent back. And as Grim
 	 * takes a finished block away at once, the client has to as well, or it stands on a block Grim thinks is gone.
 	 */
+	@Test
+	void eatingHoldsBreakingButAShieldUpDoesNot() {
+		try (Harness h = Harness.start()) {
+			BlockPos dirt = new BlockPos(1, 1, 0);
+			h.level.set(new BlockPos(1, 0, 0), Blocks.STONE.defaultBlockState());
+			h.level.set(new BlockPos(0, 0, 0), Blocks.STONE.defaultBlockState());
+			h.level.set(dirt, Blocks.DIRT.defaultBlockState());
+			h.standAt(0.5, 1, 0.5, -90, 30).give(0, new ItemStack(Items.BREAD)).give(40, new ItemStack(Items.SHIELD));
+			h.player.startUsingItem(InteractionHand.MAIN_HAND);
+			assertTrue(Interactions.isEating());
+			h.everyTick(() -> Myriad.breaking().breakBlock(this, dirt, 0, Breaking.Options.forServer()));
+			h.ticks(10);
+			assertTrue(starts(h).isEmpty(), "a break started mid-bite");
+			assertTrue(h.player.isUsingItem(), "the bite was cut short");
+
+			h.player.stopUsingItem();
+			h.ticks(2);
+			assertEquals(1, starts(h).size(), "the break didn't start once the bite was over");
+		}
+		try (Harness h = Harness.start()) {
+			BlockPos dirt = new BlockPos(1, 1, 0);
+			h.level.set(new BlockPos(1, 0, 0), Blocks.STONE.defaultBlockState());
+			h.level.set(new BlockPos(0, 0, 0), Blocks.STONE.defaultBlockState());
+			h.level.set(dirt, Blocks.DIRT.defaultBlockState());
+			h.standAt(0.5, 1, 0.5, -90, 30).give(40, new ItemStack(Items.SHIELD));
+			h.player.startUsingItem(InteractionHand.OFF_HAND);
+			assertTrue(h.player.isUsingItem());
+			h.everyTick(() -> Myriad.breaking().breakBlock(this, dirt, 0, Breaking.Options.forServer()));
+			h.ticks(2);
+			assertEquals(1, starts(h).size(), "a shield up held breaking");
+		}
+	}
+
+	private static List<ServerboundPlayerActionPacket> starts(Harness h) {
+		return h.sent(ServerboundPlayerActionPacket.class).stream()
+			.filter(p -> p.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK).toList();
+	}
+
 	@Test
 	void diggingDownPassesGrimsTimingAndTakesTheBlockAwayAsGrimDoes() {
 		// As Packet Mine and Nuker ask: hand free, the block kept on screen till the server answers.

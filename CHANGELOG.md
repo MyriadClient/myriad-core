@@ -24,6 +24,12 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 - **`Step.alongside(Step)`**: a helper that runs beside a step for exactly as long as it does (keep fed while
   building). It shows as a child job, ends with the step, and fails it only if it fails itself.
 
+### Fixes
+
+- **Breaking waits while you eat or drink.** Breaks went on mid-bite, from Nuker, Packet Mine, Highway Builder's dig
+  and the rest; they now wait till it's over, as building already did (a block being mined finishes after). A shield
+  up or a bow drawn doesn't hold them.
+
 ## 2.18.0
 
 A Notifications window, and breaking that keeps clear of Paper's packet limit. The API is unchanged.

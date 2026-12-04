@@ -325,6 +325,10 @@ public final class BreakManager implements Breaking {
 		// This tick's actions are held for the next (an aimed placement went out): a start sent now would only reach the
 		// server a tick after it was counted from, and the finish would come that much early by Grim's clock (FastBreak).
 		if (ActionTiming.get().isLate()) return;
+		// Eating or drinking: nothing starts or finishes till it's over, so a bite isn't cut short (vanilla can't break
+		// with its hands busy either). A block being mined keeps the server's clock going and finishes after. Other uses
+		// (a shield up, a bow drawn) don't hold breaking.
+		if (Interactions.isEating()) return;
 		tools.fetch(jobs, primary);
 		rebreak();
 		instants();
