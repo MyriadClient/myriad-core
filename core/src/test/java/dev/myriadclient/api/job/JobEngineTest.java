@@ -188,6 +188,59 @@ class JobEngineTest {
 	}
 
 	@Test
+	void aHelperRunsAlongsideAndEndsWithTheStep() {
+		Job<String> job = engine.start(owner, Step.delay(2).then(Step.supply("Main", () -> "main")).alongside(forever("eat")));
+		engine.tick();
+		// Beside the chain's current link, as a child of the same job.
+		assertEquals(List.of("Wait 2 ticks", "eat"), job.children().stream().map(Job::name).toList());
+		assertEquals(List.of("alongside eat"), job.pills());
+		ticks(2);
+		assertEquals("main", job.result().join());
+		assertEquals(List.of("eat start", "eat tick", "eat tick", "eat cancel"), log);
+		assertTrue(job.children().isEmpty());
+
+		// Paused together.
+		log.clear();
+		Job<Void> both = engine.start(owner, forever("main").alongside(forever("side")));
+		engine.tick();
+		both.pause();
+		assertTrue(log.containsAll(List.of("main pause", "side pause")));
+		both.cancel();
+		assertTrue(log.containsAll(List.of("main cancel", "side cancel")));
+	}
+
+	@Test
+	void aHelperThatFailsFailsTheStepOneThatEndsOrIsCancelledDoesNot() {
+		Job<Void> failing = engine.start(owner, forever("main").alongside(Step.fail(Why.of(Why.NO_ITEM, "food"))));
+		engine.tick();
+		assertEquals(Job.State.FAILED, failing.state());
+		assertTrue(failing.why().is(Why.NO_ITEM));
+		assertTrue(log.contains("main cancel"));
+
+		log.clear();
+		Job<Void> early = engine.start(owner, forever("main").alongside(mark("once")));
+		ticks(3);
+		assertEquals(Job.State.RUNNING, early.state());
+		assertEquals(1, log.stream().filter("once"::equals).count());
+		assertTrue(early.children().isEmpty());
+
+		Job<Void> kept = engine.start(owner, forever("kept").alongside(forever("helper")));
+		engine.tick();
+		kept.children().getFirst().cancel();
+		ticks(2);
+		assertEquals(Job.State.RUNNING, kept.state());
+		assertTrue(kept.children().isEmpty());
+	}
+
+	@Test
+	void aStepThatEndsAtOnceNeverStartsItsHelper() {
+		Job<String> job = engine.start(owner, Step.supply("Now", () -> "now").alongside(forever("never")));
+		engine.tick();
+		assertEquals("now", job.result().join());
+		assertTrue(log.isEmpty());
+	}
+
+	@Test
 	void retryStartsOverInTheSameJobAfterItsFinally() {
 		AtomicInteger tries = new AtomicInteger();
 		Job<String> job = engine.start(owner, Step.supply("Try", () -> {

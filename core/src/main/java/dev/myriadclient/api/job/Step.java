@@ -23,7 +23,8 @@ import java.util.function.Supplier;
  * Steps come from three places: the leaves here ({@link #run}, {@link #delay}, {@link #until}, {@link #await}...),
  * {@link Steps} (the services as steps: place, break, open, take, build) and your own {@link Run} ({@link #of}). They
  * compose with {@link #then}, {@link #sequence}, {@link #all}, {@link #race} and {@link #forEach}, and take policies
- * ({@link #timeout}, {@link #retry}, {@link #whenStuck}, {@link #recover}, {@link #suspending}, {@link #finallyDo})
+ * ({@link #timeout}, {@link #retry}, {@link #whenStuck}, {@link #recover}, {@link #alongside}, {@link #suspending},
+ * {@link #finallyDo})
  * that apply to the step and everything under it. In the Jobs window a sequence shows its current step, and policies
  * show as pills on the job they wrap, never as jobs of their own.
  *
@@ -260,6 +261,19 @@ public abstract class Step<T> {
 	@SafeVarargs
 	public final Step<T> suspending(Class<? extends Module>... modules) {
 		return new Policies.Suspending<>(this, List.of(), List.of(modules));
+	}
+
+	/**
+	 * Runs {@code helper} beside this step for as long as this step runs: "keep fed while building", "keep the shulker
+	 * stocked while paving". The helper is a job of its own under this one: it starts on this step's first tick, is
+	 * ticked after it every tick, and is cancelled when this step ends, whatever way, so the result is always this
+	 * step's. A helper that finishes early just stops (give it {@link #repeatWhile} to keep it coming back); one the
+	 * player cancels leaves this step running; one that fails fails this step (give it a {@link #recover} to go on
+	 * without it). Its own requests go to the services under its job, like any other step's.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public Step<T> alongside(Step<?> helper) {
+		return new Policies.Alongside<>(this, Objects.requireNonNull(helper));
 	}
 
 	/** Runs when this ends: done, failed or cancelled. For letting go of what the step took. */

@@ -17,6 +17,13 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.19.0
+
+### API
+
+- **`Step.alongside(Step)`**: a helper that runs beside a step for exactly as long as it does (keep fed while
+  building). It shows as a child job, ends with the step, and fails it only if it fails itself.
+
 ## 2.18.0
 
 A Notifications window, and breaking that keeps clear of Paper's packet limit. The API is unchanged.

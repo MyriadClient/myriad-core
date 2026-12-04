@@ -266,6 +266,73 @@ final class Policies {
 		}
 	}
 
+	static final class Alongside<T> extends Wrap<T> {
+		private final Step<?> helper;
+
+		Alongside(Step<T> inner, Step<?> helper) {
+			super(inner);
+			this.helper = helper;
+		}
+
+		@Override
+		String pill() {
+			return "alongside " + helper.name();
+		}
+
+		@Override
+		Exec<T> open(JobNode<T> node) {
+			node.pill(this::pill);
+			return new Around<>(inner.open(node)) {
+				private @Nullable Slot<?> side;
+				private boolean started;
+
+				@Override
+				Progress<T> step() {
+					Progress<T> p = inner.tick();
+					if (p.isOver()) {
+						if (side != null) side.cancel(Why.of(Why.CANCELLED, node.name() + " ended"));
+						side = null;
+						return p;
+					}
+					if (p.isPaused()) return p;
+					if (!started) {
+						started = true;
+						side = Slot.child(node, helper);
+					}
+					if (side != null) {
+						Progress<?> s = side.tick();
+						if (s.isFailed() && !s.why().isCancellation()) {
+							inner.cancel(s.why());
+							side = null;
+							return Progress.failed(s.why());
+						}
+						// Done, or cancelled on its own (the player, from the Jobs window): this step goes on without it.
+						if (s.isOver()) side = null;
+					}
+					return p;
+				}
+
+				@Override
+				void stop(Why why) {
+					if (side != null) side.cancel(why);
+					inner.cancel(why);
+				}
+
+				@Override
+				void pause() {
+					if (side != null) side.pause();
+					inner.pause();
+				}
+
+				@Override
+				void resume() {
+					if (side != null) side.resume();
+					inner.resume();
+				}
+			};
+		}
+	}
+
 	static final class Recover<T> extends Wrap<T> {
 		private final @Nullable Predicate<Why> when;
 		private final Function<Why, ? extends Step<T>> alternative;
