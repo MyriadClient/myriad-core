@@ -19,16 +19,49 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 
 ## 2.19.0
 
+Reach as Grim measures it, from lower eyes too, so blocks and mobs below you are in reach from further away; builds
+that hold while their job is paused; breaking that waits while you eat.
+
+Grim can't tell which pose you're in, so it measures reach from every height your eyes could be at (standing,
+sneaking, swimming or gliding: as low as 0.4 above your feet) and takes the nearest. The server measures from your real
+eyes, with a block to spare. Placements already aimed from those lower eyes; now everything else does too, where the
+anti-cheat simulates movement (Grim, 2b2t).
+
 ### API
 
+- **`Reach.eyeHeights()`**: the heights above your feet reach can be measured from, your own first.
+- **`Reach.eyesFor(AABB, double)`**, **`Reach.eyesForOutline(BlockPos, double)`** and **`Reach.eyesFor(Entity, double)`**:
+  where reach to a block, a block's real outline or an entity is measured from (your own eyes when they reach), or null.
+- **`Reach.canReachFromAnyEyes(BlockPos, double)`**, **`Reach.canReachOutlineFromAnyEyes(BlockPos, double)`** and
+  **`Reach.canReachFromAnyEyes(Entity)`**: reach measured that way.
+- **`Reach.hitFor(..., Vec3 eyes)`**, **`Reach.canSee(BlockHitResult, Vec3)`**, **`Reach.rayHit(..., Vec3 from)`** and
+  **`Reach.aimPoint(Entity, Vec3)`**: the same questions from the eyes you aim from.
+- **`Targets`**' range is measured from any of those eye heights.
+- **`Build.hold(boolean)`**: holds a running build, asking nothing of the services while keeping its last steps (a
+  job's build step holds its build while paused).
 - **`Step.alongside(Step)`**: a helper that runs beside a step for exactly as long as it does (keep fed while
   building). It shows as a child job, ends with the step, and fails it only if it fails itself.
 
+### Reach
+
+- **Breaking** measures reach from the lower eyes too, and aims (with Rotate) from the eyes that reach. A block on
+  your floor's level is in reach about 0.3 further out, one below it about 0.6 further.
+- **The build engine** (Printer, Scaffold and others) now places and breaks what's in reach that way, rather than
+  stopping at your own eyes' reach.
+- **Placements against a face pointing away from you** (2b2t, which needs neither a look at the block nor a face you
+  can see) measure reach to the block clicked, as Grim does: a floor block 4.3 out goes in against the one before it.
+- **Container opens** reach a container from the lower eyes too.
+
 ### Fixes
 
+- **A paused job stops building.** A build step went on placing and breaking while its job was paused, from the Jobs
+  window or by its module (Highway Builder pauses its build to bounce, and went on breaking in mid-air), and while a
+  `whenStuck` remedy ran. Its build is now held meanwhile, what it was stuck on still readable.
 - **Breaking waits while you eat or drink.** Breaks went on mid-bite, from Nuker, Packet Mine, Highway Builder's dig
   and the rest; they now wait till it's over, as building already did (a block being mined finishes after). A shield
   up or a bow drawn doesn't hold them.
+- **No block placed into a space being cleared.** A placement could click a block that was being broken in the same
+  tick; the break went first, and the block went into that space instead of beside it.
 
 ## 2.18.0
 
