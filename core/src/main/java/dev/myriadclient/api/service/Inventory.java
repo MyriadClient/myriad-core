@@ -55,7 +55,7 @@ import java.util.function.ToDoubleFunction;
  * still shows would undo what the server already did.</li>
  * <li>The server would refuse a click now. Grim refuses inventory clicks while you sprint or (depending on the version
  * it sees you as) hold movement keys; each move calls {@link #prepareClick()} for you, which gets past sprint at once
- * and lets go of your keys for a tick otherwise.</li>
+ * and lets go of your keys for a tick otherwise. 2b2t's Grim refuses none of these.</li>
  * </ul>
  * Three methods tell those moments apart:
  * <ul>
@@ -201,11 +201,12 @@ public interface Inventory {
 	 * Whether an inventory click now would pass anti-cheats that refuse clicks while you move. Grim cancels a click
 	 * while you sprint and, depending on the version the server sees you as (ViaFabricPlus's, if it translates), when
 	 * the last movement keys it heard had a direction or jump down (from 1.21.2), or sneak (from 1.21.9). 2b2t's Grim
-	 * only judges sprint and sneak. Sprinting doesn't make this false while this tick's movement hasn't gone out:
-	 * {@link #prepareClick()} gets a click past it at no cost.
+	 * judges none of these: a click goes there whatever you hold. Sprinting doesn't make this false while this tick's
+	 * movement hasn't gone out: {@link #prepareClick()} gets a click past it at no cost.
 	 * <p>
-	 * Moves that can wait (refills, tools, building material) should wait for this. A click made anyway isn't lost:
-	 * core holds it back until a tick the server takes it on, and the client shows its result meanwhile. Always true
+	 * Moves that can wait (refills, tools, building material) should wait for this. Your own click in a screen made
+	 * anyway isn't lost: core holds it back (nothing shows it yet) and makes it at the start of a tick the server takes
+	 * it on. Always true
 	 * where the server doesn't check this ({@link AntiCheat.Profile#clicksOnlyWhileStill()} is false).
 	 */
 	boolean safeToClick();
@@ -374,7 +375,8 @@ public interface Inventory {
 	 * <p>
 	 * The ask is one click that changes nothing, which the server answers with everything; like any click it waits for
 	 * a tick the server takes one on ({@link #safeToClick()}), releasing your keys for one if none comes within a
-	 * second, and for the cursor to be empty. It fails if the menu closes meanwhile or no answer comes. Servers older
+	 * second, and for a drag to end (something merely on the cursor is fine: the ask leaves it there). It fails if the
+	 * menu closes meanwhile or no answer comes. Servers older
 	 * than 1.17 (through ViaFabricPlus) can't be asked: it completes at once.
 	 */
 	CompletableFuture<Void> refresh();

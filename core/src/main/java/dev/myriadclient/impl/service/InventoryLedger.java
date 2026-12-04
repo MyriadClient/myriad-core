@@ -31,11 +31,12 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Follows the open menu in a {@link SlotLedger}, watching only: every click's changes are recorded as it's made
- * (whoever makes it), changes made some other way (a block placed, food eaten) at the next packet or tick end, and
- * every packet the server sends about the menu is weighed against them. Nothing it learns is acted on yet. At each
- * tick end it compares the menu as shown with what the ledger holds, and counts (and with logging on, logs) where they
- * differ: the slot is showing a value the server sent before it took clicks still on their way.
+ * Follows the open menu in a {@link SlotLedger}: every click's changes are recorded as it's made (whoever makes it),
+ * changes made some other way (a block placed, food eaten) at the next packet or tick end, and every packet the server
+ * sends about the menu is weighed against them. By default it runs the menu ({@link #enforcing()}): a slot always
+ * shows what the ledger holds, never a value the server sent before it took clicks still on their way, and once
+ * clicking stops a check click settles what's still unanswered. With {@code -Dmyriad.ledger=shadow} it only watches,
+ * and at each tick end counts (and with logging on, logs) where the menu as shown differs from what it holds.
  * <p>
  * With {@code -Dmyriad.ledgerLog=true} it logs what it finds (at most {@link #LINES_PER_SECOND} lines a second, and a
  * summary every {@link #SUMMARY_TICKS}).
