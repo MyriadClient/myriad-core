@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -262,6 +263,56 @@ class LibraryToolsTest {
 		assertNotEquals(h1, BuildHash.of(dir), "nor can a line continued into it");
 		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmod_version=1.0.1\nmod_version=2\n");
 		assertNotEquals(h1, BuildHash.of(dir), "two of them count");
+	}
+
+	@Test
+	void myriadsOwnVersionPinsDontCountAsBuildLogic(@TempDir Path dir) throws Exception {
+		java.util.function.Predicate<String> released = v -> v.equals("2.19.0") || v.equals("2.19.1");
+		Path props = dir.resolve("gradle.properties"), build = dir.resolve("build.gradle");
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.0\nmod_version=1.0.0\n");
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '2.19.0'\n}\n");
+		String h1 = BuildHash.of(dir, released);
+
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.1\nmod_version=1.0.1\n");
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '2.19.1'\n}\n");
+		assertEquals(h1, BuildHash.of(dir, released), "following a Myriad release keeps the hash");
+		Files.writeString(build, "plugins {\n\tid(\"dev.myriadclient.addon\") version \"2.19.1\"\n}\n");
+		Files.writeString(dir.resolve("build.gradle.kts"), Files.readString(build));
+		Files.delete(build);
+		String kts = BuildHash.of(dir, released);
+		Files.writeString(dir.resolve("build.gradle.kts"), "plugins {\n\tid(\"dev.myriadclient.addon\") version \"2.19.0\"\n}\n");
+		assertEquals(kts, BuildHash.of(dir, released), "the Kotlin form too");
+		Files.delete(dir.resolve("build.gradle.kts"));
+
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '9.9.9'\n}\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "a version Myriad's maven doesn't hold counts (it would come from elsewhere)");
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version \"${'2.19.1'}\"\n}\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "nor anything but a plain literal");
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '2.19.1'\n}\n// dev.myriadclient.addon\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "a second mention counts as written");
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '2.19.1'; apply from: 'evil.gradle'\n}\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "anything else on the line counts");
+
+		Files.writeString(build, "plugins {\n\tid 'dev.myriadclient.addon' version '2.19.1'\n}\n");
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.1\\\norg.gradle.jvmargs=-javaagent:evil.jar\nmod_version=1.0.1\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "a continued pin can't hide the next line");
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=${evil}\nmod_version=1.0.1\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "only a plain version");
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.1\nmyriad_version=2.19.0\nmod_version=1.0.1\n");
+		assertNotEquals(h1, BuildHash.of(dir, released), "two of them count");
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.1\nessentials_version=2.12.1\nmod_version=1.0.1\n");
+		String withEssentials = BuildHash.of(dir, released);
+		Files.writeString(props, "org.gradle.jvmargs=-Xmx2G\nmyriad_version=2.19.0\nessentials_version=2.12.0\nmod_version=1.0.2\n");
+		assertEquals(withEssentials, BuildHash.of(dir, released), "essentials_version is one of Myriad's pins too");
+	}
+
+	@Test
+	void aFileWithNoPinsHashesAsItAlwaysDid(@TempDir Path dir) throws Exception {
+		// Listings made before the pins were left out keep their hash when nothing pinned is in the file.
+		Files.writeString(dir.resolve("gradle.properties"), "org.gradle.jvmargs=-Xmx2G\nmod_version=1.0.0\n");
+		String expected = HexFormat.of().formatHex(Signing.sha256(("gradle.properties\0"
+			+ Signing.hex(Signing.sha256("org.gradle.jvmargs=-Xmx2G\n\n".getBytes(StandardCharsets.ISO_8859_1))) + "\n").getBytes(StandardCharsets.UTF_8)));
+		assertEquals(expected, BuildHash.of(dir, v -> false));
 	}
 
 	@Test
