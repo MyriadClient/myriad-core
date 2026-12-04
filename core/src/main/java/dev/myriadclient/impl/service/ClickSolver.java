@@ -87,7 +87,9 @@ final class ClickSolver {
 		for (Direction d : Direction.values()) {
 			BlockPos n = pos.relative(d);
 			BlockState s = mc.level.getBlockState(n);
-			if (s.canBeReplaced()) continue;
+			// A block being broken isn't one to click: gone first (in the same tick, as an instant break is), the click
+			// would land in its space instead of beside it.
+			if (s.canBeReplaced() || Myriad.breaking().isPending(n)) continue;
 			anySupport = true;
 			// Clicking it would open or toggle it instead, unless sneaking.
 			if (!BlockInfo.isClickable(s) || sneaking) faces.add(new Face(n, d.getOpposite(), false));
@@ -98,7 +100,7 @@ final class ClickSolver {
 		if (!sneaking) {
 			for (Direction d : Direction.values()) {
 				BlockPos n = pos.relative(d);
-				if (!mc.level.getBlockState(n).canBeReplaced()) faces.add(new Face(n, d.getOpposite(), true));
+				if (!mc.level.getBlockState(n).canBeReplaced() && !Myriad.breaking().isPending(n)) faces.add(new Face(n, d.getOpposite(), true));
 			}
 		}
 		if (faces.isEmpty()) return Solution.none(anySupport ? Check.NOT_VISIBLE : Check.NO_SUPPORT);

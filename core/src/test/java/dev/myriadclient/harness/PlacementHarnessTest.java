@@ -2,6 +2,7 @@ package dev.myriadclient.harness;
 
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.service.AntiCheat;
+import dev.myriadclient.api.service.Breaking;
 import dev.myriadclient.api.service.Placement;
 import dev.myriadclient.api.util.MathUtil;
 import net.minecraft.core.BlockPos;
@@ -66,6 +67,22 @@ class PlacementHarnessTest {
 			BlockHitResult hit = h.sent(ServerboundUseItemOnPacket.class).getFirst().hitResult();
 			Vec3 eyes = h.player.getEyePosition();
 			assertTrue(new AABB(hit.getBlockPos()).clip(eyes, eyes.add(MathUtil.direction(look[0], look[1]).scale(6))).isPresent(), "the turn didn't face the click");
+		}
+	}
+
+	@Test
+	void aBlockBeingBrokenIsntClickedToPlaceAgainst() {
+		// Its only support is the floor block, which is being broken: gone first (an instant break goes in the same
+		// tick), the click would land in its space instead of above it.
+		try (Harness h = standingBesideAFloorBlock()) {
+			Myriad.antiCheat().choose(AntiCheat.Profile.VANILLA);
+			Placement.Attempt[] a = new Placement.Attempt[1];
+			h.onTick(() -> {
+				Myriad.breaking().breakBlock(this, FLOOR, 0, Breaking.Options.forServer());
+				a[0] = Myriad.placement().place(this, TARGET, 0, Placement.Options.forServer());
+			}).tick();
+			assertFalse(a[0].sent(), "clicked the block being broken");
+			assertTrue(h.sent(ServerboundUseItemOnPacket.class).isEmpty());
 		}
 	}
 

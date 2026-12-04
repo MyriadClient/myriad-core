@@ -277,6 +277,8 @@ final class PlacementAim {
 			BlockPos neighbour = pos.relative(dir);
 			BlockState state = mc.level.getBlockState(neighbour);
 			if (state.canBeReplaced() || (BlockInfo.isClickable(state) && !sneaks && !mc.player.isShiftKeyDown())) continue;
+			// Nor one being broken: gone first, the click would land in its space (see ClickSolver).
+			if (Myriad.breaking().isPending(neighbour)) continue;
 			Direction face = dir.getOpposite();
 			// The middle of the neighbour's real side (a slab's top is half way up), the cube's if it has none there.
 			List<Vec3> points = Reach.clickPoints(neighbour, face, false);
