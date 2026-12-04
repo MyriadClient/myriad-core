@@ -19,7 +19,8 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 
 ## 2.19.1
 
-No API changes.
+A totem goes into your off hand with a container open, and inventory clicks that keep clear of what you carry.
+The API is unchanged.
 
 ### Fixes
 
