@@ -109,6 +109,8 @@ final class BuildRun implements Build {
 	private volatile int remaining = -1;
 	private volatile boolean running = true, done;
 	private int pausedUntil;
+	/** Held ({@link #hold}): nothing asked of the services, the last steps kept. */
+	private boolean held;
 	/** This build's breaks not answered yet. */
 	private int breaking;
 	private int tick, lastScan = -SCAN_INTERVAL;
@@ -161,6 +163,15 @@ final class BuildRun implements Build {
 	}
 
 	@Override
+	public void hold(boolean hold) {
+		if (hold == held) return;
+		held = hold;
+		if (!hold || !running) return;
+		Myriad.breaking().cancel(this);
+		Myriad.placement().cancel(this);
+	}
+
+	@Override
 	public CompletableFuture<Boolean> finished() {
 		return finished;
 	}
@@ -201,7 +212,7 @@ final class BuildRun implements Build {
 			heldUntil.clear();
 			heldStatus.clear();
 		}
-		if (tick < pausedUntil) return;
+		if (tick < pausedUntil || held) return;
 		// Not while you're in a chest or your inventory, or eating, drinking or drawing a bow.
 		if (mc.gui.screen() instanceof AbstractContainerScreen<?> || mc.player.isUsingItem()) return;
 		plan(options);

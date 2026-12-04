@@ -89,6 +89,15 @@ public interface Build {
 	void stop();
 
 	/**
+	 * Holds it while {@code hold} is true: it asks nothing of the placement and breaking services (what it had under way
+	 * is called off) and keeps its last {@link #steps()}, so what it was stuck on can still be read; false carries on from
+	 * wherever you are then. A job's build step holds its build while the job (or the step) is paused, as a
+	 * {@code whenStuck} remedy pauses the step it helps.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	void hold(boolean hold);
+
+	/**
 	 * Completes with true when the build finishes (it isn't kept up, and everything is done) and false when it's
 	 * stopped first. Completes on the render thread.
 	 */

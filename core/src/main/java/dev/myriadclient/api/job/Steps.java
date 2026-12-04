@@ -790,6 +790,21 @@ public final class Steps {
 			if (build != null) build.stop();
 		}
 
+		/**
+		 * Nothing asked of the services while the job is paused: the build runs on its own in the building service, so it's
+		 * held (its breaks and placements under way called off, its steps kept for a remedy to read). Otherwise a paused
+		 * job went on building, breaking blocks in mid-air during a flight the module paused it for, say.
+		 */
+		@Override
+		public void pause(JobContext ctx) {
+			if (build != null) build.hold(true);
+		}
+
+		@Override
+		public void resume(JobContext ctx) {
+			if (build != null) build.hold(false);
+		}
+
 		@Override
 		public @Nullable String status() {
 			Build b = build;

@@ -2,8 +2,10 @@ package dev.myriadclient.harness;
 
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.build.Blueprint;
+import dev.myriadclient.api.build.Build;
 import dev.myriadclient.api.build.Target;
 import dev.myriadclient.api.job.Job;
+import dev.myriadclient.api.job.Step;
 import dev.myriadclient.api.job.Steps;
 import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.service.AntiCheat;
@@ -180,6 +182,45 @@ class JobsHarnessTest {
 			// Two back, and once the inventory is back, the server is asked for it (a shift-click on no slot, -1).
 			assertTrue(h.sent(ServerboundContainerClickPacket.class).stream().filter(c -> c.containerInput() == ContainerInput.SWAP).count() <= 4, "too many swaps");
 			assertEquals(1, h.sent(ServerboundContainerClickPacket.class).stream().filter(c -> c.slotNum() == -1).count(), "the inventory wasn't resynced once");
+		}
+	}
+
+	@Test
+	void aPausedBuildAsksNothingOfTheServicesAndGoesOnOnceResumed() {
+		try (Harness h = standing()) {
+			Myriad.antiCheat().choose(AntiCheat.Profile.VANILLA);
+			Map<BlockPos, Target> blocks = new HashMap<>();
+			for (int z = -1; z <= 1; z++) blocks.put(new BlockPos(1, 1, z), Target.exact(Blocks.OBSIDIAN.defaultBlockState()));
+			Job<Void> job = Myriad.jobs().start("builder", Steps.keepUp(Blueprint.of(blocks), Building.Options.forServer().withPlacesPerTick(1)));
+			h.tick();
+			job.pause();
+			h.clearSent();
+			h.ticks(10);
+			assertEquals(0, h.sent(ServerboundUseItemOnPacket.class).size(), "placed while paused");
+			job.resume();
+			h.ticks(10);
+			assertTrue(h.sent(ServerboundUseItemOnPacket.class).size() > 0, "nothing placed once resumed");
+			job.cancel();
+		}
+	}
+
+	@Test
+	void aRemedyForAStuckBuildStillReadsWhatItsStuckOn() {
+		// Glass wanted and none carried: stuck for an item. The remedy runs with the build step paused (held), and finds
+		// the steps that want the item, as a module's restock does.
+		try (Harness h = standing()) {
+			Myriad.antiCheat().choose(AntiCheat.Profile.VANILLA);
+			Map<BlockPos, Target> blocks = Map.of(new BlockPos(1, 1, 0), Target.exact(Blocks.GLASS.defaultBlockState()));
+			boolean[] sawNoItem = {false};
+			Job<Void> job = Myriad.jobs().start("builder", Steps.keepUp(Blueprint.of(blocks), Building.Options.forServer())
+				.whenStuck(Why.NO_ITEM, 2, why -> Step.run("look", () -> {
+					for (Build b : Myriad.building().running()) {
+						if (b.steps().stream().anyMatch(st -> st.status() == Build.Status.NO_ITEM)) sawNoItem[0] = true;
+					}
+				})));
+			h.ticks(10);
+			assertTrue(sawNoItem[0], "the remedy found nothing wanting an item");
+			job.cancel();
 		}
 	}
 
