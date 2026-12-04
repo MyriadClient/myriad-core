@@ -139,6 +139,16 @@ final class InventoryClicks {
 		return index >= 0 && index <= Slots.OFF_HAND;
 	}
 
+	/**
+	 * Whether the cursor is free for clicks that go through it (pick up, put down): nothing on it and no drag under way.
+	 * With your inventory open, what you're carrying would be put down in the move's place, and any click ends a drag.
+	 * Swaps, shift clicks and throws leave the cursor alone and needn't ask.
+	 */
+	private boolean cursorFree() {
+		AbstractContainerMenu menu = mc.player.containerMenu;
+		return menu.getCarried().isEmpty() && !InventoryLedger.dragging(menu);
+	}
+
 	private void click(int index, int button, ContainerInput action) {
 		// A container held open (Containers.hold) takes your inventory's clicks, on its own slot for the same item; armour,
 		// which it doesn't show, lets it go first (the close goes out before the click).
@@ -165,7 +175,8 @@ final class InventoryClicks {
 		if (!answered(from, to)) return false;
 		// One click for a swap with the hotbar or a shift click into an empty armour slot; three otherwise.
 		boolean armour = to >= Slots.FEET && to <= Slots.HEAD && from < Slots.MAIN_END && quickMovesTo(from, to);
-		if (!canClick(Slots.isHotbar(to) || Slots.isHotbar(from) || armour ? 1 : 3)) return false;
+		boolean oneClick = Slots.isHotbar(to) || Slots.isHotbar(from) || armour;
+		if (!oneClick && !cursorFree() || !canClick(oneClick ? 1 : 3)) return false;
 		if (Slots.isHotbar(to)) return clickSwap(from, to);
 		if (Slots.isHotbar(from)) return clickSwap(to, from);
 		// Armour into its own empty slot: a shift click puts it there.
@@ -184,7 +195,7 @@ final class InventoryClicks {
 		if (!valid(from) || !valid(to) || from == to) return false;
 		var inv = mc.player == null ? null : mc.player.getInventory();
 		if (inv == null || !ItemStack.isSameItemSameComponents(inv.getItem(from), inv.getItem(to)) || inv.getItem(from).isEmpty()) return false;
-		if (!answered(from, to) || !canClick(3)) return false;
+		if (!answered(from, to) || !cursorFree() || !canClick(3)) return false;
 		// Pick the source up, drop it on the target (they combine), and put any remainder back.
 		click(from, 0, ContainerInput.PICKUP);
 		click(to, 0, ContainerInput.PICKUP);
@@ -286,7 +297,7 @@ final class InventoryClicks {
 		}
 		ItemStack off = inv.getItem(Slots.OFF_HAND);
 		if (ItemStack.isSameItemSameComponents(off, stack) && off.getCount() < max) return false;
-		if (main < max - stack.getCount() || !answered(index) || !canClick(3)) return false;
+		if (main < max - stack.getCount() || !answered(index) || !cursorFree() || !canClick(3)) return false;
 		click(index, 0, ContainerInput.PICKUP);
 		click(index, 0, ContainerInput.PICKUP_ALL);
 		click(index, 0, ContainerInput.PICKUP);

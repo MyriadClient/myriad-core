@@ -26,6 +26,9 @@ No API changes.
 - **A lost inventory check no longer stops the checks.** A check click the server never answered was waited on
   for good, so no other went out until the menu changed, and a slot could stay wrong. It's now given up after a few
   round trips, and another goes out.
+- **Moves through the cursor wait while you carry something.** With your inventory open, a module's move, merge or
+  refill (Replenish, Auto Armor) could put down what you were carrying in its place. They now wait till the cursor
+  is empty; swaps with the hotbar or the off hand go on.
 
 ## 2.19.0
 

@@ -70,6 +70,33 @@ class InventoryHarnessTest {
 	}
 
 	@Test
+	void movesThroughTheCursorWaitWhileSomethingIsOnIt() {
+		try (Harness h = withItems()) {
+			h.give(9, new ItemStack(Items.DIAMOND, 3)).give(10, new ItemStack(Items.GOLD_INGOT, 5))
+				.give(11, new ItemStack(Items.DIAMOND, 2));
+			// What you're carrying with your inventory open.
+			h.player.inventoryMenu.setCarried(new ItemStack(Items.APPLE));
+			boolean[] done = new boolean[3];
+			h.onTick(() -> {
+				done[0] = Myriad.inventory().move(9, 10);
+				done[1] = Myriad.inventory().merge(11, 9);
+				done[2] = Myriad.inventory().move(9, 2);
+			}).tick();
+			assertFalse(done[0], "moved through a cursor holding an item");
+			assertFalse(done[1], "merged through a cursor holding an item");
+			// A swap with the hotbar doesn't touch the cursor.
+			assertTrue(done[2], "a hotbar swap waited for the cursor");
+			assertEquals(1, h.sent(ServerboundContainerClickPacket.class).size());
+			assertTrue(h.player.inventoryMenu.getCarried().is(Items.APPLE), "the carried item moved");
+
+			h.player.inventoryMenu.setCarried(ItemStack.EMPTY);
+			h.onTick(() -> done[0] = Myriad.inventory().move(10, 11)).tick();
+			assertTrue(done[0], "didn't move once the cursor was free");
+			assertTrue(h.sent(ServerboundContainerClickPacket.class).size() >= 3);
+		}
+	}
+
+	@Test
 	void oneModuleHoldsAtATimeAndTheOneRefusedTakesOverWhenItLetsGo() {
 		try (Harness h = withItems()) {
 			boolean[] got = new boolean[2];

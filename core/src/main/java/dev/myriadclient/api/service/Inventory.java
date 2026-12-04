@@ -328,13 +328,15 @@ public interface Inventory {
 
 	/**
 	 * Moves the stack at {@code from} to {@code to}, swapping with whatever is there (merging if they stack). One click
-	 * with the hotbar involved, or for armour into its own empty slot; otherwise two or three.
+	 * with the hotbar involved, or for armour into its own empty slot; otherwise two or three through the cursor, which
+	 * wait (false) while something is on it, as with your inventory open.
 	 */
 	boolean move(int from, int to);
 
 	/**
 	 * Tops up the stack at {@code to} from the stack at {@code from} when they stack together: as much as fits moves
-	 * over and the rest stays at {@code from}. Returns false (and does nothing) if they don't stack.
+	 * over and the rest stays at {@code from}. Returns false (and does nothing) if they don't stack, or while something
+	 * is on the cursor (it goes through it).
 	 */
 	boolean merge(int from, int to);
 
@@ -352,7 +354,7 @@ public interface Inventory {
 	 * Fills the stack at {@code inventoryIndex} (hotbar or main inventory) from the main inventory's stacks of the same
 	 * item with a double click: picked up, gathered, put back, three clicks for any number of stacks. False (and nothing
 	 * done) unless the main inventory holds enough to fill it and nothing else would be gathered too: no other stack of it
-	 * short of full in the hotbar or the off hand (a double click takes those first).
+	 * short of full in the hotbar or the off hand (a double click takes those first). Not while something is on the cursor.
 	 */
 	@ApiStatus.AvailableSince("1.8")
 	boolean gather(int inventoryIndex);
