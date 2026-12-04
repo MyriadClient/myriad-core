@@ -33,6 +33,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -341,7 +342,9 @@ public final class ContainerTracker implements Containers {
 		Threads.assertRender();
 		CompletableFuture<View> f = new CompletableFuture<>();
 		double range = options == null ? Reach.blockRange() : options.range();
-		BlockHitResult hit = Reach.hitFor(pos, false, range);
+		// From the eyes that reach it: Grim measures a click from lower eyes too (the use aims from the same height).
+		Vec3 eyes = Reach.eyesForOutline(pos, range);
+		BlockHitResult hit = eyes == null ? null : Reach.hitFor(pos, false, range, eyes);
 		// One out of reach leaves an open under way alone: asked again each tick while it's stuck, it would end every other.
 		if (mc.player == null || hit == null) {
 			f.completeExceptionally(new IllegalStateException("Can't reach the container"));

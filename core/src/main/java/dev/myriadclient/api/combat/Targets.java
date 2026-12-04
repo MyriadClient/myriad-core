@@ -123,7 +123,11 @@ public final class Targets {
 		private Query() {
 		}
 
-		/** Maximum distance in blocks from your eyes to the nearest point of the hitbox (6 by default). */
+		/**
+		 * Maximum distance in blocks from your eyes to the nearest point of the hitbox (6 by default): from any of the
+		 * heights the anti-cheat measures a hit from ({@link Reach#eyesFor(Entity, double)}), so with Grim one below you
+		 * counts from lower than your own eyes.
+		 */
 		public Query range(double range) {
 			this.range = range;
 			return this;
@@ -207,7 +211,7 @@ public final class Targets {
 				if (!friends && Entities.isFriend(p)) return false;
 				if (!creative && p.isCreative()) return false;
 			}
-			if (MathUtil.distanceTo(e.getBoundingBox(), mc.player.getEyePosition()) > range) return false;
+			if (Reach.eyesFor(e, range) == null) return false;
 			if (!throughWalls && !mc.player.hasLineOfSight(e)) return false;
 			return filter.test(e);
 		}

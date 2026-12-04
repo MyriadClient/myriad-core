@@ -1,5 +1,7 @@
 package dev.myriadclient.api.player;
 
+import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.service.AntiCheat;
 import dev.myriadclient.api.util.MathUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -21,8 +23,21 @@ import java.util.List;
 /**
  * What the player can reach and see, measured from the eyes as the server does. Ranges are the player's attribute
  * values (4.5 for blocks and 3 for entities in survival), so they follow creative mode and attribute changes.
+ * <p>
+ * An anti-cheat that simulates movement (Grim, 2b2t's) can't tell which pose you're in, so it measures every reach
+ * check (placements, breaks, hits, and the faces they land on) from each height your eyes could be at, and takes the
+ * nearest ({@link #eyeHeights()}). A block below you is then within reach from as low as 0.4 above your feet, a block
+ * further than from your own eyes. The server's own check stays from your real eyes, with a block to spare. The
+ * {@code ...FromAnyEyes} methods and {@link #eyesFor} measure that way; the others from your own eyes.
  */
 public final class Reach {
+	/**
+	 * Heights above the feet Grim takes the eyes to be at, from 1.14 on: standing, sneaking, and swimming, gliding or
+	 * crawling. Before 1.14 sneaking lowered them less; before 1.9 there was no low pose.
+	 */
+	private static final double[] GRIM_EYE_HEIGHTS = {1.62, 1.27, 0.4}, GRIM_EYE_HEIGHTS_BEFORE_1_14 = {1.62, 1.54, 0.4},
+		GRIM_EYE_HEIGHTS_BEFORE_1_9 = {1.62, 1.54};
+
 	private Reach() {
 	}
 
@@ -74,9 +89,39 @@ public final class Reach {
 	}
 
 	/**
-	 * Whether the server would accept interacting with the block at {@code pos}: the nearest point of its block space
-	 * is within block reach of the eyes. That's how the server and Grim (2b2t) measure, so it's the whole reach a
-	 * click on the block's near side gets, not a distance to its centre.
+	 * Where a hit on {@code entity} within {@code range} is measured from: your own eyes if its box is in reach of them,
+	 * otherwise the nearest of the other {@link #eyeHeights()} it's in reach of (the server allows hits well beyond the
+	 * attribute, so only the anti-cheat's measure counts). Aim from there. Null if nothing reaches, or outside a world.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static @Nullable Vec3 eyesFor(Entity entity, double range) {
+		var p = mc().player;
+		if (p == null) return null;
+		AABB box = entity.getBoundingBox();
+		double r2 = range * range;
+		if (box.distanceToSqr(eyes()) <= r2) return eyes();
+		Vec3 best = null;
+		for (double h : eyeHeights()) {
+			Vec3 e = new Vec3(p.getX(), p.getY() + h, p.getZ());
+			double d = box.distanceToSqr(e);
+			if (d > r2) continue;
+			best = e;
+			r2 = d;
+		}
+		return best;
+	}
+
+	/** Whether hitting {@code entity} is within entity reach from one of the {@link #eyeHeights()} (see {@link #eyesFor(Entity, double)}). */
+	@ApiStatus.AvailableSince("2.19")
+	public static boolean canReachFromAnyEyes(Entity entity) {
+		return eyesFor(entity, entityRange()) != null;
+	}
+
+	/**
+	 * Whether the block at {@code pos} is within reach of your own eyes: the nearest point of its block space is within
+	 * block reach of them. Servers measure to that nearest point, so it's the whole reach a click on the block's near
+	 * side gets, not a distance to its centre. Grim also measures from lower eyes: see
+	 * {@link #canReachFromAnyEyes(BlockPos, double)}.
 	 */
 	public static boolean canReach(BlockPos pos) {
 		return canReach(pos, blockRange());
@@ -85,6 +130,93 @@ public final class Reach {
 	/** {@link #canReach(BlockPos)} with a reach of {@code range}. */
 	public static boolean canReach(BlockPos pos, double range) {
 		return mc().player != null && new AABB(pos).distanceToSqr(eyes()) <= range * range;
+	}
+
+	/**
+	 * The heights above your feet reach can be measured from, your own first: where the anti-cheat simulates movement
+	 * ({@link AntiCheat.Profile#simulatesMovement()}, as Grim does), also every height it can't rule out (standing,
+	 * sneaking, swimming or gliding, for the version you joined as, scaled with you); elsewhere only your own. Empty
+	 * outside a world.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static double[] eyeHeights() {
+		var p = mc().player;
+		if (p == null) return new double[0];
+		double own = p.getEyeHeight();
+		if (!AntiCheat.inEffect().simulatesMovement()) return new double[]{own};
+		int protocol = Myriad.isReady() ? Myriad.antiCheat().joinedProtocol() : -1;
+		double[] grim = protocol < 0 || protocol >= 477 ? GRIM_EYE_HEIGHTS : protocol >= 107 ? GRIM_EYE_HEIGHTS_BEFORE_1_14 : GRIM_EYE_HEIGHTS_BEFORE_1_9;
+		double[] out = new double[grim.length + 1];
+		out[0] = own;
+		for (int i = 0; i < grim.length; i++) out[i + 1] = grim[i] * p.getScale();
+		return out;
+	}
+
+	/**
+	 * Where reach to {@code box} (part of a block) is measured from: your own eyes if it's within {@code range} of them,
+	 * otherwise the nearest of the other {@link #eyeHeights()} it's within {@code range} of, as long as the server's own
+	 * limit (block reach and one more, from your real eyes) holds too. Aim a click or a break's look from there. Null if
+	 * nothing reaches, or outside a world.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static @Nullable Vec3 eyesFor(AABB box, double range) {
+		var p = mc().player;
+		if (p == null) return null;
+		Vec3 own = eyes();
+		double r2 = range * range, d = box.distanceToSqr(own);
+		if (d <= r2) return own;
+		double limit = blockRange() + 1;
+		if (d > limit * limit) return null;
+		Vec3 best = null;
+		for (double h : eyeHeights()) {
+			Vec3 e = new Vec3(p.getX(), p.getY() + h, p.getZ());
+			double dh = box.distanceToSqr(e);
+			if (dh > r2) continue;
+			best = e;
+			r2 = dh;
+		}
+		return best;
+	}
+
+	/**
+	 * Whether the anti-cheat and the server would take a click or a break on the block at {@code pos} within
+	 * {@code range}: its block space is within reach from one of the {@link #eyeHeights()} (see {@link #eyesFor}).
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static boolean canReachFromAnyEyes(BlockPos pos, double range) {
+		return eyesFor(new AABB(pos), range) != null;
+	}
+
+	/**
+	 * {@link #canReachOutline(BlockPos, double)} from any of the {@link #eyeHeights()}: the eyes to measure the block's
+	 * real outline from (a button or a torch is much smaller than its block space), or null if it's out of reach
+	 * from all of them, or outside a world.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static @Nullable Vec3 eyesForOutline(BlockPos pos, double range) {
+		if (mc().level == null || mc().player == null) return null;
+		// The server measures to the block space; a part of it can't be nearer than that.
+		if (eyesFor(new AABB(pos), range) == null) return null;
+		Vec3 best = null;
+		double bestD = Double.MAX_VALUE;
+		for (AABB b : outline(pos)) {
+			Vec3 e = eyesFor(b, range);
+			if (e == null) continue;
+			double d = b.distanceToSqr(e);
+			// Your own eyes whenever they reach a part: an aim from them needs no other height.
+			if (e.equals(eyes())) return e;
+			if (d < bestD) {
+				best = e;
+				bestD = d;
+			}
+		}
+		return best;
+	}
+
+	/** Whether {@link #eyesForOutline} finds eyes that reach the block at {@code pos}. */
+	@ApiStatus.AvailableSince("2.19")
+	public static boolean canReachOutlineFromAnyEyes(BlockPos pos, double range) {
+		return eyesForOutline(pos, range) != null;
 	}
 
 	/**
@@ -116,6 +248,12 @@ public final class Reach {
 		return MathUtil.closestPoint(entity.getBoundingBox(), eyes());
 	}
 
+	/** {@link #aimPoint(Entity)} from {@code eyes} (see {@link #eyesFor(Entity, double)}). */
+	@ApiStatus.AvailableSince("2.19")
+	public static Vec3 aimPoint(Entity entity, Vec3 eyes) {
+		return MathUtil.closestPoint(entity.getBoundingBox(), eyes);
+	}
+
 	/** {@link #hitFor(BlockPos, boolean, double)} within block reach. */
 	public static @Nullable BlockHitResult hitFor(BlockPos pos, boolean mustSee) {
 		return hitFor(pos, mustSee, blockRange());
@@ -130,17 +268,25 @@ public final class Reach {
 	 * eyes inside the outline, where none can). Null if no face qualifies, or outside a world.
 	 */
 	public static @Nullable BlockHitResult hitFor(BlockPos pos, boolean mustSee, double range) {
+		return hitFor(pos, mustSee, range, eyes());
+	}
+
+	/**
+	 * {@link #hitFor(BlockPos, boolean, double)} measured and seen from {@code eyes}: one of the {@link #eyeHeights()},
+	 * as {@link #eyesFor} or {@link #eyesForOutline} picks them, for a block only lower eyes reach.
+	 */
+	@ApiStatus.AvailableSince("2.19")
+	public static @Nullable BlockHitResult hitFor(BlockPos pos, boolean mustSee, double range, Vec3 eyes) {
 		if (mc().level == null || mc().player == null) return null;
-		Vec3 eyes = eyes();
 		double r2 = range * range;
 		BlockHitResult best = null, bestHidden = null, bestAway = null;
 		double bestDist = Double.MAX_VALUE, bestHiddenDist = Double.MAX_VALUE, bestAwayDist = Double.MAX_VALUE;
 		for (Direction face : Direction.values()) {
-			for (Vec3 point : clickPoints(pos, face, false)) {
+			for (Vec3 point : clickPoints(pos, face, false, eyes)) {
 				double d = eyes.distanceToSqr(point);
 				if (d > r2) continue;
 				BlockHitResult hit = new BlockHitResult(point, face, pos, false);
-				if (canSee(hit)) {
+				if (canSee(hit, eyes)) {
 					if (d < bestDist) {
 						best = hit;
 						bestDist = d;
@@ -180,11 +326,14 @@ public final class Reach {
 	 * Empty outside a world, or if every part of that side is covered. Reach isn't checked.
 	 */
 	public static List<Vec3> clickPoints(BlockPos pos, Direction face, boolean spread) {
+		return clickPoints(pos, face, spread, eyes());
+	}
+
+	private static List<Vec3> clickPoints(BlockPos pos, Direction face, boolean spread, Vec3 eyes) {
 		List<Vec3> out = new ArrayList<>();
 		if (mc().level == null) return out;
 		VoxelShape shape = mc().level.getBlockState(pos).getShape(mc().level, pos);
 		if (shape.isEmpty()) shape = Shapes.block();
-		Vec3 eyes = eyes();
 		Direction.Axis axis = face.getAxis();
 		Direction.Axis u = axis == Direction.Axis.X ? Direction.Axis.Y : Direction.Axis.X, v = axis == Direction.Axis.Z ? Direction.Axis.Y : Direction.Axis.Z;
 		for (AABB part : shape.toAabbs()) {
@@ -211,8 +360,14 @@ public final class Reach {
 	 * isn't checked; false outside a world.
 	 */
 	public static boolean canSee(BlockHitResult hit) {
+		return canSee(hit, eyes());
+	}
+
+	/** {@link #canSee(BlockHitResult)} from {@code e} rather than your own eyes. */
+	@ApiStatus.AvailableSince("2.19")
+	public static boolean canSee(BlockHitResult hit, Vec3 e) {
 		if (mc().level == null || mc().player == null) return false;
-		Vec3 e = eyes(), p = hit.getLocation();
+		Vec3 p = hit.getLocation();
 		if (!exposed(hit, e)) return false;
 		BlockHitResult ray = mc().level.clip(new ClipContext(e, p, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc().player));
 		return ray.getType() == HitResult.Type.MISS || ray.getBlockPos().equals(hit.getBlockPos()) && ray.getDirection() == hit.getDirection();
@@ -271,7 +426,12 @@ public final class Reach {
 	 */
 	public static @Nullable BlockHitResult rayHit(float yaw, float pitch, BlockPos pos, double range) {
 		if (mc().player == null) return null;
-		Vec3 from = eyes();
+		return rayHit(yaw, pitch, pos, range, eyes());
+	}
+
+	/** {@link #rayHit(float, float, BlockPos, double)} from {@code from} rather than your own eyes (Grim traces from each of the {@link #eyeHeights()}). */
+	@ApiStatus.AvailableSince("2.19")
+	public static @Nullable BlockHitResult rayHit(float yaw, float pitch, BlockPos pos, double range, Vec3 from) {
 		Vec3 to = from.add(MathUtil.direction(yaw, pitch).scale(range));
 		return AABB.clip(FULL_BLOCK, from, to, pos);
 	}

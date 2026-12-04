@@ -739,10 +739,11 @@ public final class BreakManager implements Breaking {
 
 	/**
 	 * Measured to the block's real outline: a bud's or a button's can be out of reach while its block space isn't, and
-	 * then the only faces left point away, which Grim refuses.
+	 * then the only faces left point away, which Grim refuses. From any eye height the anti-cheat allows: Grim's
+	 * FarBreak measures from each, so a block below you is in reach from lower than your own eyes.
 	 */
 	private boolean inRange(BlockPos pos, Options o) {
-		return Reach.canReachOutline(pos, o.range());
+		return Reach.canReachOutlineFromAnyEyes(pos, o.range());
 	}
 
 	/**

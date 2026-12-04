@@ -37,6 +37,8 @@ final class BreakJob {
 	long startedMs;
 	/** When its last packet went out, in wall-clock ms. */
 	long sentMs;
+	/** How far above the feet {@link #aim} is looked at from: your own eyes, or a lower height Grim measures from too. */
+	double aimEyeHeight = Double.NaN;
 	float progress;
 	boolean acked, finishLater;
 	/**

@@ -225,7 +225,12 @@ final class BuildRun implements Build {
 		Vec3 motion = mc.player.getDeltaMovement();
 		boolean moving = motion.horizontalDistanceSqr() > 0.0025;
 		double leavingFrom = Math.max(0, o.placing().range() - 1.5);
-		blueprint.near(eyes, reach + 1, (pos, target) -> {
+		// Block centres as far as a block's near side reaches, from the lowest eyes Grim measures from too. Past the old
+		// radius only what those eyes reach counts: the rest would only pile up as out of reach, the commonest reason a
+		// stuck build reports, and hide the one it should (no item, say).
+		double inner = (reach + 1) * (reach + 1);
+		blueprint.near(eyes, reach + 2, (pos, target) -> {
+			if (eyes.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > inner && !Reach.canReachFromAnyEyes(pos, reach)) return;
 			BlockState current = blockAt(pos);
 			// The same state object: done, and by far the commonest case once something's built.
 			if (current == null || target instanceof Target.Exact exact && current == exact.state()) return;
@@ -465,7 +470,8 @@ final class BuildRun implements Build {
 	}
 
 	private Status reachable(BlockPos pos, Building.Options o, byte what) {
-		if (!Reach.canReach(pos, o.placing().range())) return Status.OUT_OF_RANGE;
+		// From any eye height Grim measures from (the placement service aims from the one that reaches).
+		if (!Reach.canReachFromAnyEyes(pos, o.placing().range())) return Status.OUT_OF_RANGE;
 		kind = what;
 		return Status.PLACE;
 	}

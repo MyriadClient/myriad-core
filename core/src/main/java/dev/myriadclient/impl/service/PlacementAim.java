@@ -2,10 +2,10 @@ package dev.myriadclient.impl.service;
 
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.player.Reach;
+import dev.myriadclient.api.service.AntiCheat;
 import dev.myriadclient.api.service.Placement.Options;
 import dev.myriadclient.api.util.MathUtil;
 import dev.myriadclient.api.world.BlockInfo;
-import dev.myriadclient.impl.network.JoinedVersion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -44,17 +44,6 @@ final class PlacementAim {
 	/** Reach kept back when choosing where to aim, so the click's ray still gets there after rounding. */
 	private static final double REACH_SLACK = 0.01;
 
-	/**
-	 * Heights above the feet Grim takes the eyes to be at for a click, whatever pose it thinks you're in (it can't
-	 * tell): standing, sneaking, and swimming or gliding. FarPlace, RotationPlace and PositionPlace each accept a
-	 * click that works from any of them, so a block below you reaches as far from the lowest as the attribute allows.
-	 */
-	private static final double[] EYE_HEIGHTS = {1.62, 1.27, 0.4};
-	/** Before 1.14 sneaking lowered the eyes less. */
-	private static final double[] EYE_HEIGHTS_BEFORE_1_14 = {1.62, 1.54, 0.4};
-	/** Before 1.9 there was no swimming or gliding pose. */
-	private static final double[] EYE_HEIGHTS_BEFORE_1_9 = {1.62, 1.54};
-
 	/** A click and the height above the feet it's aimed from. */
 	record Aim(BlockHitResult hit, double eyeHeight) {
 	}
@@ -80,11 +69,24 @@ final class PlacementAim {
 		return null;
 	}
 
-	/** Where to click {@code face} of the block at {@code pos} when it points away from you: its point nearest your eyes, if in reach. */
+	/**
+	 * Where to click {@code face} of the block at {@code pos} when it points away from you: its point nearest your eyes,
+	 * if in reach. Asked only where neither a look nor a visible face is, so only reach counts. Where the anti-cheat
+	 * simulates movement but takes faces you can't see (2b2t's Grim), its FarPlace measures reach to the nearest point of
+	 * the clicked block, from any eye height it allows: the click point on the far side may be a block further. The
+	 * server measures to the same block from your real eyes, with a block to spare. Elsewhere (a Grim that checks faces
+	 * flags every such click, and cancels them past a few), to the click point from your own eyes.
+	 */
 	private @Nullable Aim awayAt(BlockPos pos, Direction face, double range) {
 		double reach = range - REACH_SLACK, own = mc.player.getEyeHeight();
 		Vec3 point = spread(pointOnFace(pos, face, eyes(own), INSET), pos, face, INSET);
-		return eyes(own).distanceToSqr(point) <= reach * reach ? aim(point, face, pos, own) : null;
+		if (eyes(own).distanceToSqr(point) <= reach * reach) return aim(point, face, pos, own);
+		AntiCheat.Profile profile = AntiCheat.inEffect();
+		if (!profile.simulatesMovement() || profile.visibleFacesOnly()) return null;
+		AABB box = new AABB(pos);
+		if (!serverReaches(box, range)) return null;
+		for (double h : eyeHeights()) if (box.distanceToSqr(eyes(h)) <= reach * reach) return aim(point, face, pos, h);
+		return null;
 	}
 
 	/**
@@ -204,15 +206,13 @@ final class PlacementAim {
 		return serverReaches(new AABB(point, point), range);
 	}
 
-	/** {@link #EYE_HEIGHTS} for the version you joined as, scaled with you. */
-	private double[] eyeHeights() {
-		int protocol = JoinedVersion.get().protocol();
-		double[] heights = protocol < 0 || protocol >= 477 ? EYE_HEIGHTS : protocol >= 107 ? EYE_HEIGHTS_BEFORE_1_14 : EYE_HEIGHTS_BEFORE_1_9;
-		float scale = mc.player.getScale();
-		if (scale == 1f) return heights;
-		double[] scaled = new double[heights.length];
-		for (int i = 0; i < heights.length; i++) scaled[i] = heights[i] * scale;
-		return scaled;
+	/**
+	 * Heights above the feet the anti-cheat takes the eyes to be at for a click ({@link Reach#eyeHeights()}): Grim's
+	 * FarPlace, RotationPlace and PositionPlace each accept a click that works from any of them, so a block below you
+	 * reaches as far from the lowest as the attribute allows.
+	 */
+	private static double[] eyeHeights() {
+		return Reach.eyeHeights();
 	}
 
 	/** Your eyes at {@code eyeHeight} above your feet. */
