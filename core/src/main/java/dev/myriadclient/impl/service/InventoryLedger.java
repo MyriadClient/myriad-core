@@ -432,6 +432,14 @@ public final class InventoryLedger {
 		// A check carries the menu's state id: sent before the answers to the last clicks are in, it's out of date, and the
 		// server answers it with the whole menu instead (dropped then, see onContents). So it waits a round trip after the
 		// last click, and for the answers to stop. This only says when to check; what's true is the answer's to say.
+		// One that never got an answer (lost, or the server ignored it) is given up on, as one a whole menu overtook: or no
+		// check would go out again until the menu changed.
+		if (check != null && Ticks.current() - check.sentTick() > checkTimeout()) {
+			check = null;
+			abandoned++;
+			dropStreak++;
+			line("check dropped: no answer");
+		}
 		if (check != null || !ledger.anyNeedsCheck() || mc.getConnection() == null) return;
 		long wait = (SlotsInFlight.roundTrip() + 1L) << Math.min(dropStreak, 5);
 		if (Ticks.current() - clickedAt <= wait || Ticks.current() - heardAt < 2 + Math.min(dropStreak, 5) * 4L) return;
@@ -445,6 +453,11 @@ public final class InventoryLedger {
 		if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, CHECK_HEADROOM)) return;
 		if (!Myriad.inventory().safeToClick() || !Myriad.inventory().prepareClick()) return;
 		sendCheck(false);
+	}
+
+	/** Ticks a check may go unanswered: a few round trips, and two seconds more for a lagging server. */
+	static long checkTimeout() {
+		return (SlotsInFlight.roundTrip() + 1L) * 4 + 40;
 	}
 
 	/**

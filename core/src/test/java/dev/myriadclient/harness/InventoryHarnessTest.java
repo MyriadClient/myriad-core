@@ -1,7 +1,9 @@
 package dev.myriadclient.harness;
 
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.impl.MyriadImpl;
 import dev.myriadclient.impl.network.JoinedVersion;
+import dev.myriadclient.impl.service.InventoryLedger;
 import dev.myriadclient.api.service.AntiCheat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,6 +14,7 @@ import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -37,6 +40,33 @@ class InventoryHarnessTest {
 		h.standAt(0.5, 1, 0.5, 0, 0);
 		for (int i = 0; i < 9; i++) h.give(i, new ItemStack(Items.STONE, i + 1));
 		return h;
+	}
+
+	/** The ledger's checks: a QUICK_MOVE on no slot, as no click of a module's is. */
+	private static List<Harness.Sent> checks(Harness h) {
+		return h.sent().stream().filter(s -> s.packet() instanceof ServerboundContainerClickPacket p && p.slotNum() == -1
+			&& p.containerInput() == ContainerInput.QUICK_MOVE).toList();
+	}
+
+	@Test
+	void aCheckThatGetsNoAnswerIsGivenUpAndAnotherGoesOut() {
+		try (Harness h = withItems()) {
+			// The harness runs the ledger watching only (core/build.gradle); checks go out only when it runs the menu.
+			InventoryLedger ledger = MyriadImpl.get().inventoryLedger();
+			Fields.set(ledger, "enforce", true);
+			h.onClose(() -> Fields.set(ledger, "enforce", false));
+			h.give(9, new ItemStack(Items.DIAMOND, 3));
+			boolean[] moved = {false};
+			h.everyTick(() -> {
+				if (!moved[0] && Myriad.inventory().prepareClick()) moved[0] = Myriad.inventory().move(9, 8);
+			});
+			// The server never answers anything: the first check is lost.
+			for (int t = 0; t < 300 && checks(h).size() < 2; t++) h.tick();
+			assertTrue(moved[0], "the click never went");
+			List<Harness.Sent> checks = checks(h);
+			assertEquals(2, checks.size(), "no check went out again after one got no answer");
+			assertTrue(checks.get(1).tick() - checks.get(0).tick() > 40, "gave up on the check too soon");
+		}
 	}
 
 	@Test

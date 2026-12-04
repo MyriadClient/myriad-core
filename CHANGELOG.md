@@ -17,6 +17,16 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.19.1
+
+No API changes.
+
+### Fixes
+
+- **A lost inventory check no longer stops the checks.** A check click the server never answered was waited on
+  for good, so no other went out until the menu changed, and a slot could stay wrong. It's now given up after a few
+  round trips, and another goes out.
+
 ## 2.19.0
 
 Reach as Grim measures it, from lower eyes too, so blocks and mobs below you are in reach from further away; builds
