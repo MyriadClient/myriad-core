@@ -29,6 +29,8 @@ No API changes.
 - **Moves through the cursor wait while you carry something.** With your inventory open, a module's move, merge or
   refill (Replenish, Auto Armor) could put down what you were carrying in its place. They now wait till the cursor
   is empty; swaps with the hotbar or the off hand go on.
+- **A totem goes into your off hand with a container open**, on screen or opened by a module (a restock, a job):
+  it's clicked in through that container's menu, as F over it would. Other items still wait for it to close.
 
 ## 2.19.0
 

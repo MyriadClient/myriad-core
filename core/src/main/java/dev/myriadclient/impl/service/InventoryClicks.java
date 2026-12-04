@@ -233,7 +233,21 @@ final class InventoryClicks {
 		// A totem going in needn't wait for the off hand's last click to be answered (a second pop right after the first):
 		// what the server has there that the client doesn't show yet can only be the totem put in, or nothing, so the swap
 		// at worst trades a totem for a totem. Anything else waits.
-		if (!mc.player.getInventory().getItem(inventoryIndex).is(Items.TOTEM_OF_UNDYING) && !answered(Slots.OFF_HAND)) return false;
+		boolean totem = mc.player.getInventory().getItem(inventoryIndex).is(Items.TOTEM_OF_UNDYING);
+		if (!totem && !answered(Slots.OFF_HAND)) return false;
+		// A container open (on screen, or one a module opened quietly) takes clicks only in its own menu. A totem goes in
+		// anyway, as F over its slot in that container's screen would: a click on its slot there. Anything else waits.
+		AbstractContainerMenu open = mc.player.containerMenu;
+		if (open != mc.player.inventoryMenu && heldMenu() == null) {
+			if (!totem) return false;
+			for (Slot slot : open.slots) {
+				if (slot.container != mc.player.getInventory() || slot.getContainerSlot() != inventoryIndex) continue;
+				if (!Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, 1) || !gate.prepareClick()) return false;
+				mc.gameMode.handleContainerInput(open.containerId, slot.index, 40, ContainerInput.SWAP, mc.player);
+				return true;
+			}
+			return false;
+		}
 		// From the hotbar while a click would have to wait: the swap-hands key with that slot held, which isn't a click.
 		// Not after an attack or use this tick, which Grim (PacketOrderG) cancels it after.
 		if (Slots.isHotbar(inventoryIndex) && !gate.safeToClick() && !inventory.actedThisTick() && mc.getConnection() != null && !mc.player.isSpectator()) {

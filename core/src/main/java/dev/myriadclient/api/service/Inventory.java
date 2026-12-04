@@ -343,7 +343,8 @@ public interface Inventory {
 	/**
 	 * Swaps {@code inventoryIndex} with the off hand (like pressing F over it), e.g. to put a totem there. From the
 	 * hotbar while a click would have to wait ({@link #safeToClick()}), it's done with the swap-hands key and a silent
-	 * swap instead, which isn't a click: no waiting while you move.
+	 * swap instead, which isn't a click: no waiting while you move. A totem goes in with a container open too (on screen
+	 * or opened by a module), with a click on its slot in that container's menu; anything else waits for it to close.
 	 */
 	boolean swapWithOffhand(int inventoryIndex);
 

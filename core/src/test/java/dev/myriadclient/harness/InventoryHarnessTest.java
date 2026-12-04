@@ -97,6 +97,31 @@ class InventoryHarnessTest {
 	}
 
 	@Test
+	void aTotemGoesInWithAContainerOpenAndNothingElseDoes() {
+		try (Harness h = withItems()) {
+			h.give(9, new ItemStack(Items.TOTEM_OF_UNDYING)).give(10, new ItemStack(Items.GOLDEN_APPLE));
+			h.serverOpensChest(5, List.of());
+			h.clearSent();
+			boolean[] went = new boolean[2];
+			h.onTick(() -> {
+				went[0] = Myriad.inventory().swapWithOffhand(10);
+				Myriad.limits().urgent(() -> went[1] = Myriad.inventory().swapWithOffhand(9));
+			}).tick();
+			assertFalse(went[0], "a golden apple went in with a chest open");
+			assertTrue(went[1], "the totem waited for the chest to close");
+			List<ServerboundContainerClickPacket> clicks = h.sent(ServerboundContainerClickPacket.class);
+			assertEquals(1, clicks.size());
+			ServerboundContainerClickPacket click = clicks.getFirst();
+			// The chest's own menu: its slot for inventory index 9 (after the 27 chest slots), the off hand's button.
+			assertEquals(5, click.containerId());
+			assertEquals(27, click.slotNum());
+			assertEquals(40, click.buttonNum());
+			assertEquals(ContainerInput.SWAP, click.containerInput());
+			assertTrue(h.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING), "the client doesn't show the totem in the off hand");
+		}
+	}
+
+	@Test
 	void oneModuleHoldsAtATimeAndTheOneRefusedTakesOverWhenItLetsGo() {
 		try (Harness h = withItems()) {
 			boolean[] got = new boolean[2];
