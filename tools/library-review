@@ -7,8 +7,9 @@
 #   tools/library-review accept <n>                  build a new closed-source addon (it waits until accepted)
 #   tools/library-review approve-listing <n> [--accept <finding>]... [--listing-only] [--invite|--public] [--revision <r>]
 #                                                    list a new addon (or re-list one: new build logic, accepted findings),
-#                                                    then sign this version too (--revision: only where the API can't say
-#                                                    which revision is held)
+#                                                    then sign this version too; findings accepted for the listing before
+#                                                    are kept (--revision: only where the API can't say which revision
+#                                                    is held)
 #   tools/library-review approve-version <n>         sign a version that waited for review
 #   tools/library-review reject <n> <reason...>      turn a submission down (the developer sees the reason)
 #   tools/library-review upload-jar <id> <version> <jar>  hand an invite-only release's signed jar to the API (a retry)
@@ -275,6 +276,18 @@ approve-version | approve-listing)
 			fields+=(key="$k")
 		done < <(jq -r '(.keys // [])[]' <<<"$r")
 		[[ $invite == 1 && $builder != closed ]] && die "only a closed-source addon can be invite-only"
+		# What was accepted for this listing before stays accepted on the new revision (findings are about the addon's
+		# code, not its build logic): only new ones need --accept. From the API's own record of the listing held.
+		if [[ $(field .listing "$s") == "$id" ]]; then
+			declare -A seen=(); merged=(); carried=0
+			for f in "${accepted[@]+"${accepted[@]}"}"; do [[ -n ${seen[$f]+x} ]] || { seen[$f]=1; merged+=("$f"); }; done
+			while IFS= read -r f; do
+				[[ -z $f || -n ${seen[$f]+x} ]] && continue
+				seen[$f]=1; merged+=("$f"); carried=$((carried + 1))
+			done < <(jq -r '(.listingAccepted // [])[]' <<<"$s")
+			accepted=("${merged[@]+"${merged[@]}"}")
+			if (( carried > 0 )); then echo "Kept from revision $(field .listingRevision "$s" | clean): $carried accepted finding(s)"; fi
+		fi
 		echo "Listing $id (revision $revision, $builder source$([[ $invite == 1 ]] && echo ", invite-only")) from $(field .repo "$s" | clean):"
 		signer library-statement listing "${fields[@]}" | sed 's/^/  /'
 		[[ ${#accepted[@]} -gt 0 ]] && echo "Accepted findings: ${accepted[*]}" | clean
