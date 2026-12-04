@@ -17,6 +17,21 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## 2.19.2
+
+A patch for the Myriad Library and the addon plugin: fewer releases wait for review. The API and the game are
+unchanged.
+
+### Fixes
+
+- **Following a Myriad release isn't new build logic.** An addon's build hash now leaves out Myriad's own version pins
+  as it already left out `mod_version`: a plain `myriad_version` or `essentials_version` in `gradle.properties`, and
+  the one `id 'dev.myriadclient.addon' version '...'` line in the build script, with a plain version Myriad's maven
+  holds. A release that only moves to a new Myriad is signed without waiting. (Hashes change once with this, so each
+  listing's next release is reviewed one last time.)
+- **A re-listed addon keeps the findings already accepted for it.** Re-listing it (new build logic) signed only the
+  findings accepted that time, so the next release flagged the earlier ones again.
+
 ## 2.19.1
 
 A totem goes into your off hand with a container open, and inventory clicks that keep clear of what you carry.
