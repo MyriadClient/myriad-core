@@ -58,6 +58,14 @@ public interface Job<T> {
 	/** The job this one runs under, or null for a root job (one {@link Jobs#start} made). */
 	@Nullable Job<?> parent();
 
+	/** The job started by the owner, including when this step is nested in a sequence or remedy. */
+	@ApiStatus.AvailableSince("2.20.0")
+	default Job<?> root() {
+		Job<?> job = this;
+		while (job.parent() != null) job = job.parent();
+		return job;
+	}
+
 	/** The jobs under this one that are running now. */
 	List<Job<?>> children();
 

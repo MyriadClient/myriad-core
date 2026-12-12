@@ -5,6 +5,8 @@ import dev.myriadclient.api.MyriadApi;
 import dev.myriadclient.api.module.ModuleGroup;
 import dev.myriadclient.api.module.ModuleRegistry;
 import dev.myriadclient.api.registry.Registry;
+import dev.myriadclient.impl.event.MyriadEventBus;
+import dev.myriadclient.impl.service.JobRunner;
 import dev.myriadclient.impl.module.ModuleRegistryImpl;
 import dev.myriadclient.impl.registry.RegistryImpl;
 
@@ -13,17 +15,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Just enough of Myriad for unit tests of API classes that call through {@code Myriad}: real module and group registries, every
+ * Just enough of Myriad for unit tests of API classes that call through {@code Myriad}: real events, jobs, module and group registries, every
  * other service a stub whose methods do nothing and return null, zero or false (and stubs for what returns another
  * interface). Install it around a test and uninstall after.
  */
 public final class FakeApi {
+	private final MyriadEventBus events = new MyriadEventBus();
+	private final JobRunner jobs = new JobRunner();
 	private final ModuleRegistryImpl modules = new ModuleRegistryImpl();
 	private final RegistryImpl<ModuleGroup> groups = new RegistryImpl<>("group");
 	private final Map<Class<?>, Object> stubs = new HashMap<>();
 
 	public static FakeApi install() {
 		FakeApi f = new FakeApi();
+		f.events.subscribe(f.jobs);
+		f.stubs.put(dev.myriadclient.api.event.EventBus.class, f.events);
+		f.stubs.put(dev.myriadclient.api.job.Jobs.class, f.jobs.engine());
 		Myriad.install(f.stub(MyriadApi.class));
 		return f;
 	}
@@ -59,6 +66,7 @@ public final class FakeApi {
 			if (r == char.class) return (char) 0;
 			if (r == float.class) return 0f;
 			if (r == double.class) return 0d;
+			if (r == java.util.List.class) return java.util.List.of();
 			if (r.isInterface()) return stub(r);
 			return null;
 		}));

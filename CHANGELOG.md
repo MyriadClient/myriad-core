@@ -17,6 +17,20 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
+## Unreleased
+
+### Addon development
+
+- Core rolls back failed module starts and releases module-owned overrides, masks and spare predicates on shutdown.
+  Use `canEnable()` for preconditions and `listenWhile` to subscribe a helper only when its options need it.
+- Addon startup rollback covers event listeners, custom setting widgets and root jobs. Use `ctx.onRollback` for custom resources.
+- Modules and setting builders accept stable IDs. Group names that map to the same key fail at registration.
+  Profiles stage cross-module toggles during migration. Profiles and shared configs apply settings before enabling modules.
+- `ModuleJob` manages one job per world. `Job.root()`, `Building.findFor(job)` and `Jobs.isBusy(owner)`
+  avoid allocating lists during lookups. `Inventory.prepareClicks(count)` checks a batch before preparing input.
+- The addon plugin checks event signatures and packet filters. Set `myriadTestKit=true` for module unit tests.
+  Library preflight recognizes the official source repository when an addon omits its update source.
+
 ## 2.19.2
 
 A patch for the Myriad Library and the addon plugin: fewer releases wait for review. The API and the game are

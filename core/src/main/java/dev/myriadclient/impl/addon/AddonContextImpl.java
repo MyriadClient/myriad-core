@@ -36,6 +36,7 @@ import org.slf4j.LoggerFactory;
  * and its storage is {@code myriad/addons/<mod id>}.
  */
 final class AddonContextImpl implements AddonContext {
+	final StartupScope scope = new StartupScope();
 	private final Addon addon;
 	private final MyriadImpl myriad;
 	private final Logger logger;
@@ -46,6 +47,12 @@ final class AddonContextImpl implements AddonContext {
 		this.myriad = myriad;
 		this.logger = LoggerFactory.getLogger(addon.name());
 		this.storage = new AddonStorageImpl(myriad.configImpl().root().resolve("addons").resolve(addon.id()));
+	}
+
+	@Override
+	public void onRollback(Runnable cleanup) {
+		if (StartupScope.current() != scope) throw new IllegalStateException("Register cleanup during your addon phase");
+		scope.add(cleanup);
 	}
 
 	@Override

@@ -33,7 +33,22 @@ repositories {
 	}
 }
 
+// A separate Maven classifier. No test classes in the mod jar or the Library release assets.
+sourceSets {
+	testKit {
+		compileClasspath += main.output + main.compileClasspath
+	}
+}
+def testKitJar = tasks.register("testKitJar", Jar) {
+	from sourceSets.testKit.output
+	archiveClassifier = "testkit"
+	destinationDirectory = layout.buildDirectory.dir("testkit")
+}
+publishing.publications.mavenJava.artifact(testKitJar)
+assemble.dependsOn testKitJar
+
 dependencies {
+	testImplementation sourceSets.testKit.output
 	// Mod Menu is optional: only its API is compiled against, and the integration loads only when it's installed.
 	compileOnly("com.terraformersmc:modmenu:${rootProject.modmenu_version}") { transitive = false }
 	// Xaero's Minimap likewise: its waypoints are read only when it's installed (impl/map).

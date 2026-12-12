@@ -15,6 +15,7 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,8 +79,8 @@ public abstract class CheckApiUsage extends DefaultTask {
 			for (ZipFile jar : jars) jar.close();
 		}
 		if (!bad.isEmpty()) {
-			throw new GradleException("This addon uses parts of Myriad's API that aren't for addons:\n  " + String.join("\n  ", bad)
-				+ "\nUse what the API offers for addons instead (its Javadoc says), or ask for what's missing.");
+			throw new GradleException("Invalid Myriad API usage:\n  " + String.join("\n  ", bad)
+				+ "\nSee the Myriad API Javadoc for supported signatures.");
 		}
 	}
 
@@ -104,6 +105,30 @@ public abstract class CheckApiUsage extends DefaultTask {
 		public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
 			String where = self + "." + name;
 			return new MethodVisitor(Opcodes.ASM9) {
+				@Override
+				public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
+					if (!annotation.equals("L" + API + "event/Subscribe;")) return null;
+					Type[] params = Type.getArgumentTypes(descriptor);
+					if (params.length != 1 || params[0].getSort() < Type.ARRAY || Type.getReturnType(descriptor).getSort() != Type.VOID) {
+						bad.add(where + " must return void and take one event object for @Subscribe");
+						return null;
+					}
+					return new AnnotationVisitor(Opcodes.ASM9) {
+						@Override
+						public AnnotationVisitor visitArray(String field) {
+							if (!field.equals("packets")) return null;
+							return new AnnotationVisitor(Opcodes.ASM9) {
+								@Override
+								public void visit(String key, Object packet) {
+									String type = params[0].getInternalName();
+									if (!type.equals(API + "event/events/PacketEvent") && !type.startsWith(API + "event/events/PacketEvent$"))
+										bad.add(where + " needs a PacketEvent parameter for @Subscribe(packets = ...)");
+								}
+							};
+						}
+					};
+				}
+
 				@Override
 				public void visitMethodInsn(int opcode, String owner, String member, String desc, boolean isInterface) {
 					member(where, owner, member + desc, member);

@@ -1,5 +1,6 @@
 package dev.myriadclient.api.service;
 
+import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.annotation.RenderThread;
 import dev.myriadclient.api.hook.Hook;
 import dev.myriadclient.api.hook.Replacement;
@@ -169,8 +170,7 @@ public interface Inventory {
 	 * Asks for items {@code spared} accepts to be left alone, e.g. gear about to break that's been put away to be
 	 * mended later: {@link #bestInHotbar}, {@link #bestInInventory} and the tools breaks pick (see
 	 * {@link Mining#fastestSlot}) pass them over, and modules choosing gear should too
-	 * ({@link #isSpared}). One predicate per {@code owner}; null withdraws it. It isn't withdrawn when a module turns
-	 * off: withdraw it yourself.
+	 * ({@link #isSpared}). One predicate per {@code owner}; null withdraws it. Core withdraws it when its owning module or job stops.
 	 */
 	void spare(Object owner, @Nullable Predicate<ItemStack> spared);
 
@@ -228,6 +228,16 @@ public interface Inventory {
 	 * moves that can wait (refills) should check {@link #safeToClick()} first.
 	 */
 	boolean prepareClick();
+
+	/**
+	 * Checks the budget for the whole batch before preparing a click. False means wait and try again next tick.
+	 * This does not reserve packets. Make the clicks immediately on the render thread.
+	 */
+	@ApiStatus.AvailableSince("2.20.0")
+	default boolean prepareClicks(int clicks) {
+		if (clicks < 1) throw new IllegalArgumentException("Expected a positive click count");
+		return Myriad.limits().canSend(PacketLimits.Kind.INVENTORY, clicks) && prepareClick();
+	}
 
 	/**
 	 * Whether a click (yours from a screen, or a module's) is waiting for a still tick: the keys the server judges were

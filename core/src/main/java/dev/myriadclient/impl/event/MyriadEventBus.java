@@ -1,5 +1,6 @@
 package dev.myriadclient.impl.event;
 
+import dev.myriadclient.impl.addon.StartupScope;
 import dev.myriadclient.api.event.Cancellable;
 import dev.myriadclient.api.event.EventBus;
 import dev.myriadclient.api.event.HandlerThread;
@@ -158,13 +159,16 @@ public final class MyriadEventBus implements EventBus {
 			byType.computeIfAbsent(event, k -> new ArrayList<>()).add(l);
 			invalidate();
 		}
-		return () -> {
+		Subscription subscription = () -> {
 			synchronized (lock) {
 				l.disabled = true;
 				List<Listener> list = byType.get(event);
 				if (list != null && list.remove(l)) invalidate();
 			}
 		};
+		StartupScope scope = StartupScope.current();
+		if (scope != null) scope.add(subscription::unsubscribe);
+		return subscription;
 	}
 
 	@Override
@@ -304,6 +308,12 @@ public final class MyriadEventBus implements EventBus {
 				byType.computeIfAbsent(l.type, k -> new ArrayList<>()).add(l);
 			}
 			byOwner.put(owner, found);
+			StartupScope scope = StartupScope.current();
+			if (scope != null) scope.add(() -> {
+				synchronized (lock) {
+					if (byOwner.get(owner) == found) unsubscribe(owner);
+				}
+			});
 			if (!found.isEmpty()) invalidate();
 		}
 	}

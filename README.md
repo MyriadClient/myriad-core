@@ -309,6 +309,12 @@ public final class MyAddon implements MyriadAddon {
 }
 ```
 
+With core and the addon plugin at 2.20.0, set `myriadTestKit=true` in `gradle.properties` for JUnit tests of
+events, toggles and jobs without launching Minecraft. See the
+[example test](example-addon/src/test/java/com/example/myriadaddon/WalkTest.java). For local development build
+`./gradlew :core:jar :core:testKitJar` first, then use `-PcoreDir=../myriad` in your addon. For tests with a
+player, a world or a server, use [Myriad Testing](https://github.com/MyriadClient/myriad-testing).
+
 The guide is on the site, [myriadclient.dev/docs/develop](https://myriadclient.dev/docs/develop):
 [setting up](https://myriadclient.dev/docs/develop/setup),
 [the addon and its conventions](https://myriadclient.dev/docs/develop/addon),
@@ -324,7 +330,7 @@ The guide is on the site, [myriadclient.dev/docs/develop](https://myriadclient.d
 [API reference map](https://myriadclient.dev/docs/develop/reference) lists every package.
 
 In short, the contract: addons use only `dev.myriadclient.api` (`dev.myriadclient.impl` is internal; Myriad's own
-addons fail their build if they touch it). 1.x releases are source- and binary-compatible for the same Minecraft
+addons fail their build if they touch it). 2.x releases are source- and binary-compatible for the same Minecraft
 version, a new Minecraft version is a minor release that may deprecate but removes nothing, and removals need a major.
 Core's build checks the API against the last release on every change.
 

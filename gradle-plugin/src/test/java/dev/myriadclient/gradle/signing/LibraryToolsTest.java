@@ -449,7 +449,7 @@ class LibraryToolsTest {
 	static Path moduleJar(Path dir, Map<String, String> sources) throws Exception {
 		Map<String, String> all = new java.util.LinkedHashMap<>();
 		all.put("dev/myriadclient/api/module/Tag.java", "package dev.myriadclient.api.module; public record Tag(String id) {}");
-		all.put("dev/myriadclient/api/module/Module.java", "package dev.myriadclient.api.module; public abstract class Module { protected Module(Tag tag, String name, String description) {} }");
+		all.put("dev/myriadclient/api/module/Module.java", "package dev.myriadclient.api.module; public abstract class Module { protected Module(Tag tag, String name, String description) {} protected Module(String path, Tag tag, String name, String description) {} }");
 		all.put("com/example/Tags.java", "package com.example; import dev.myriadclient.api.module.Tag; public final class Tags { public static final Tag COMBAT = new Tag(\"combat\"); "
 			+ "public static final Tag WORLD = new Tag(\"world\"); }");
 		all.putAll(sources);
@@ -488,7 +488,7 @@ class LibraryToolsTest {
 			"com/example/KillAura.java", "package com.example; public class KillAura extends dev.myriadclient.api.module.Module { "
 				+ "public KillAura() { super(Tags.COMBAT, \"Kill Aura\", \"Attacks targets in reach.\"); } }",
 			"com/example/Nuker.java", "package com.example; public class Nuker extends dev.myriadclient.api.module.Module { "
-				+ "private final int r; public Nuker() { super(Tags.WORLD, \"Nuker\", \"Breaks blocks around you.\"); r = Integer.parseInt(\"3\"); } }",
+				+ "private final int r; public Nuker() { super(\"old_nuker\", Tags.WORLD, \"Nuker\", \"Breaks blocks around you.\"); r = Integer.parseInt(\"3\"); } }",
 			"com/example/Base.java", "package com.example; public abstract class Base extends dev.myriadclient.api.module.Module { "
 				+ "protected Base(String name) { super(Tags.COMBAT, name, \"shared\"); } }",
 			"com/example/Child.java", "package com.example; public class Child extends Base { public Child() { super(\"Child Module\"); } }",

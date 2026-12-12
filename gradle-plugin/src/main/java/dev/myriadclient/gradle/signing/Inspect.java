@@ -120,6 +120,9 @@ public final class Inspect {
 		Map<?, ?> myriad = custom.get("myriad") instanceof Map<?, ?> m ? m : Map.of();
 		report.put("keys", myriad.get("keys") instanceof List<?> l ? l.stream().filter(String.class::isInstance).toList() : List.of());
 		report.put("updates", myriad.get("updates") instanceof String s ? s : null);
+		// Only the local preflight uses this hint. The Library verifies the actual GitHub organisation id.
+		if (meta.get("contact") instanceof Map<?, ?> contact && contact.get("sources") instanceof String sources
+			&& sources.matches("(?i)https://github[.]com/MyriadClient/[a-z0-9_.-]+/?")) report.put("myriadSources", true);
 		// The developer's request (custom.myriad.access): the maintainer decides, but sees what was asked for.
 		report.put("access", "invite".equals(myriad.get("access")) ? "invite" : "public");
 

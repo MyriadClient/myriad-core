@@ -51,6 +51,13 @@ import java.util.function.Supplier;
  */
 @ApiStatus.NonExtendable
 public interface AddonContext {
+	/**
+	 * During an addon phase, register cleanup for custom resources if this or a later phase fails.
+	 * Runs in reverse order. Successful startup discards the callbacks.
+	 */
+	@ApiStatus.AvailableSince("2.20.0")
+	void onRollback(Runnable cleanup);
+
 	/** The addon this context belongs to. */
 	Addon addon();
 

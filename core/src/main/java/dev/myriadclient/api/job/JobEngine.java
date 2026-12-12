@@ -109,7 +109,15 @@ public final class JobEngine implements Jobs {
 
 	@Override
 	public boolean isBusy(Object owner) {
-		return !of(owner).isEmpty();
+		return busy(roots, owner) || busy(starting, owner);
+	}
+
+	private static boolean busy(List<Slot<?>> slots, Object owner) {
+		for (int i = 0; i < slots.size(); i++) {
+			Slot<?> slot = slots.get(i);
+			if (slot.node.owner == owner && !slot.isOver()) return true;
+		}
+		return false;
 	}
 
 	@Override

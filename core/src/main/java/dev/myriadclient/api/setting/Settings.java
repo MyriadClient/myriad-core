@@ -18,15 +18,22 @@ import java.util.function.Consumer;
  */
 public class Settings {
 	private final List<SettingGroup> groups = new ArrayList<>();
+	private final List<SettingGroup> view = Collections.unmodifiableList(groups);
 	private final List<Consumer<Setting<?>>> listeners = new ArrayList<>(1);
 
 	/**
 	 * Returns the group with this name, creating it if needed (exact name, case and all). A new group is added after the
 	 * others; the first one starts open in the settings window, later ones folded.
+	 *
+	 * @throws IllegalArgumentException if the normalized id is empty or another label already uses it
 	 */
 	public SettingGroup group(String name) {
 		for (SettingGroup g : groups) if (g.name().equals(name)) return g;
 		SettingGroup g = new SettingGroup(this, name);
+		if (g.id().isEmpty()) throw new IllegalArgumentException("Empty setting group id for '" + name + "'");
+		for (SettingGroup other : groups) {
+			if (other.id().equals(g.id())) throw new IllegalArgumentException("Groups '" + other.name() + "' and '" + name + "' share id '" + g.id() + "'");
+		}
 		// The first group (a module's "General") starts open; the rest are sub-menus and start folded.
 		g.setExpanded(groups.isEmpty());
 		groups.add(g);
@@ -47,7 +54,7 @@ public class Settings {
 
 	/** The groups in the order they were made; unmodifiable, and follows later additions. */
 	public List<SettingGroup> groups() {
-		return Collections.unmodifiableList(groups);
+		return view;
 	}
 
 	/** Every setting of every group, in order; a copy. */
@@ -77,9 +84,14 @@ public class Settings {
 
 	/** The shortest key that identifies {@code setting}: its id, or {@code group.id} if another group reuses the id. */
 	public String keyOf(Setting<?> setting) {
-		int matches = 0;
-		for (Setting<?> s : all()) if (s.id().equals(setting.id())) matches++;
-		return matches > 1 && setting.group() != null ? setting.group().id() + "." + setting.id() : setting.id();
+		SettingGroup group = setting.group();
+		if (group != null) {
+			for (SettingGroup other : groups) {
+				if (other == group) continue;
+				for (Setting<?> s : other.settings()) if (s.id().equals(setting.id())) return group.id() + "." + setting.id();
+			}
+		}
+		return setting.id();
 	}
 
 	void checkUnique(SettingGroup group, Setting<?> setting) {

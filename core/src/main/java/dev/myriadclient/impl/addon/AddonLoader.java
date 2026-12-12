@@ -33,11 +33,11 @@ public final class AddonLoader {
 
 	private final MyriadImpl myriad;
 	private final List<Addon> addons = new ArrayList<>();
-	private final Map<Addon, AddonContext> contexts = new HashMap<>();
+	private final Map<Addon, AddonContextImpl> contexts = new HashMap<>();
 	/** Package prefix -> addon id, to attribute event handler exceptions. */
 	private final Map<String, String> packages = new LinkedHashMap<>();
-	/** How long each addon's phases took, by addon id: [registering tags and initialize, postInitialize], in nanoseconds. */
-	private final Map<String, long[]> startup = new HashMap<>();
+	/** Per-addon totals, including failed phases. */
+	private final Map<String, Startup> startup = new HashMap<>();
 
 	public AddonLoader(MyriadImpl myriad) {
 		this.myriad = myriad;
@@ -71,8 +71,7 @@ public final class AddonLoader {
 	 * and {@code postInitialize}, up to the phase it failed in if it did. Null for an addon that never ran.
 	 */
 	public @Nullable Startup startup(String id) {
-		long[] n = startup.get(id);
-		return n == null ? null : new Startup(n[0], n[1]);
+		return startup.get(id);
 	}
 
 	/** An addon's startup time in nanoseconds. */
@@ -116,36 +115,40 @@ public final class AddonLoader {
 	}
 
 	public void registerTags() {
-		runPhase("registerTags", 0, MyriadAddon::registerTags);
+		runPhase("registerTags", MyriadAddon::registerTags);
 	}
 
 	public void initialize() {
-		runPhase("initialize", 0, MyriadAddon::initialize);
+		runPhase("initialize", MyriadAddon::initialize);
 	}
 
 	public void postInitialize() {
-		runPhase("postInitialize", 1, MyriadAddon::postInitialize);
-		for (Addon a : addons) a.markLoaded();
+		runPhase("postInitialize", MyriadAddon::postInitialize);
+		for (Addon a : addons) {
+			contexts.get(a).scope.commit();
+			a.markLoaded();
+		}
 	}
 
-	/** Runs {@code phase} for each addon still loading, adding its time to {@code slot} of the addon's {@link Startup}. */
-	private void runPhase(String phase, int slot, BiConsumer<MyriadAddon, AddonContext> action) {
+	/** Runs a phase for each addon still loading. */
+	private void runPhase(String phase, BiConsumer<MyriadAddon, AddonContext> action) {
 		for (Addon addon : addons) {
 			if (addon.state() == AddonState.FAILED) continue;
 			long start = System.nanoTime();
 			try {
-				action.accept(addon.entrypoint(), contexts.get(addon));
+				AddonContextImpl context = contexts.get(addon);
+				context.scope.run(() -> action.accept(addon.entrypoint(), context));
 			} catch (Throwable t) {
-				startup.computeIfAbsent(addon.id(), k -> new long[2])[slot] += System.nanoTime() - start;
 				LOG.error("Addon {} failed during {}; disabling it", addon.id(), phase, t);
 				addon.markFailed(t);
-				rollback(addon);
-				continue;
+			} finally {
+				long took = System.nanoTime() - start;
+				Startup elapsed = phase.equals("postInitialize") ? new Startup(0, took) : new Startup(took, 0);
+				startup.merge(addon.id(), elapsed, (a, b) -> new Startup(a.initializeNanos + b.initializeNanos, a.postInitializeNanos + b.postInitializeNanos));
+				long ms = took / 1_000_000;
+				if (ms > 250) LOG.warn("Addon {} took {} ms in {}", addon.id(), ms, phase);
 			}
-			long took = System.nanoTime() - start;
-			startup.computeIfAbsent(addon.id(), k -> new long[2])[slot] += took;
-			long ms = took / 1_000_000;
-			if (ms > 250) LOG.warn("Addon {} took {} ms in {}", addon.id(), ms, phase);
+			if (addon.state() == AddonState.FAILED) rollback(addon);
 		}
 	}
 
@@ -154,6 +157,7 @@ public final class AddonLoader {
 		for (Module m : myriad.modules().ownedBy(id)) {
 			m.setEnabled(false);
 		}
+		contexts.get(addon).scope.rollback();
 		for (RegistryImpl<?> r : myriad.registries()) r.unregisterAll(id);
 	}
 }

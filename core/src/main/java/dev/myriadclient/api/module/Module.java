@@ -8,6 +8,7 @@ import dev.myriadclient.api.registry.MyriadId;
 import dev.myriadclient.api.setting.BoolSetting;
 import dev.myriadclient.api.setting.KeybindSetting;
 import dev.myriadclient.api.setting.SavedSettings;
+import dev.myriadclient.api.setting.Setting;
 import dev.myriadclient.api.setting.SettingGroup;
 import dev.myriadclient.api.setting.Settings;
 import dev.myriadclient.api.ui.widget.Widget;
@@ -23,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
  * A toggleable feature. While enabled, the module is subscribed to the event bus, so {@code @Subscribe} methods
@@ -57,16 +59,26 @@ public abstract class Module implements Identified {
 	private final String name;
 	private final String path;
 	private final String description;
-	private final List<Tag> tags = new ArrayList<>(1);
+	private List<Tag> tags;
 	private @Nullable ModuleGroup group;
 	private @Nullable MyriadId id;
-	private boolean enabled;
+	private volatile boolean enabled;
+	private boolean transitioning;
+	private boolean abortEnable;
+	private @Nullable Boolean profileEnabled;
+	private @Nullable List<Setting<?>> overrides;
 	/** Who holds the module off ({@link Modules#suspend}), by identity; and whether the player has it on meanwhile. */
 	private final List<Object> suspenders = new ArrayList<>(0);
 	private boolean onAfterSuspension;
 	/** Failures in its mixins' guarded code since it was last turned on ({@link Modules#guard}). */
 	final AtomicInteger guardFailures = new AtomicInteger();
-	private final List<Runnable[]> bindings = new ArrayList<>(0);
+
+	private record Binding(Runnable start, Runnable stop) {
+	}
+
+	private final List<Binding> bindings = new ArrayList<>(0);
+	private int startedBindings;
+	private @Nullable List<MyriadId> aliases;
 	private List<String> formerNames = List.of();
 	private List<Class<? extends Module>> conflicts = List.of();
 
@@ -91,13 +103,20 @@ public abstract class Module implements Identified {
 	 * @param tag         what the module is about (see {@link Tags}): its colour and icon, and {@code #tag} in the
 	 *                    launcher. More can be added with {@link #alsoTagged}.
 	 * @param name        the display name ("Kill Aura"); its snake_case form ({@code kill_aura}) is the module's id path,
-	 *                    so renaming a module needs {@link #formerNames} to keep its saved state
+	 *                    so a rename needs the original path or {@link #formerNames} to keep its saved state
 	 * @param description one sentence for the menu's tooltip and the launcher
 	 */
 	protected Module(Tag tag, String name, String description) {
-		this.tags.add(tag);
+		this(MyriadId.toPath(name), tag, name, description);
+	}
+
+	/** Keeps the given snake_case path in profiles and integrations even when the display name changes. */
+	@ApiStatus.AvailableSince("2.20.0")
+	protected Module(String path, Tag tag, String name, String description) {
+		if (path.isEmpty() || !path.equals(MyriadId.toPath(path))) throw new IllegalArgumentException("Invalid module path " + path);
+		this.tags = List.of(tag);
 		this.name = name;
-		this.path = MyriadId.toPath(name);
+		this.path = path;
 		this.description = description;
 	}
 
@@ -136,7 +155,7 @@ public abstract class Module implements Identified {
 
 	/** Every tag of the module, the main one first. */
 	public List<Tag> tags() {
-		return List.copyOf(tags);
+		return tags;
 	}
 
 	/** Whether the module has {@code tag}, as its main tag or one added with {@link #alsoTagged}. */
@@ -146,7 +165,9 @@ public abstract class Module implements Identified {
 
 	/** Adds tags besides the main one, for a module about more than one thing (Reach: combat and world). Call it in the constructor. */
 	protected final void alsoTagged(Tag... more) {
-		for (Tag t : more) if (!tags.contains(t)) tags.add(t);
+		List<Tag> all = new ArrayList<>(tags);
+		for (Tag t : more) if (!all.contains(t)) all.add(t);
+		tags = List.copyOf(all);
 	}
 
 	/**
@@ -195,6 +216,10 @@ public abstract class Module implements Identified {
 	}
 
 	private void setEnabled(boolean enable, boolean feedback) {
+		if (profileEnabled != null) {
+			profileEnabled = enable;
+			return;
+		}
 		if (!suspenders.isEmpty()) {
 			// Held off: the player's choice is kept for when the last suspender lets go.
 			if (enable != onAfterSuspension) {
@@ -207,45 +232,34 @@ public abstract class Module implements Identified {
 		switchTo(enable, feedback);
 	}
 
+	/** Core's profile loader stages toggle requests during migration until all settings are ready. */
+	@ApiStatus.Internal
+	public final void stageEnabled(@Nullable Boolean desired) {
+		profileEnabled = desired;
+	}
+
+	/** Core's staged choice, including changes requested by another module's migration. */
+	@ApiStatus.Internal
+	public final boolean stagedEnabled() {
+		return Boolean.TRUE.equals(profileEnabled);
+	}
+
 	private void switchTo(boolean enable, boolean feedback) {
+		if (transitioning) {
+			// onEnable can reject activation with disable(). Only the outer transition publishes a change.
+			if (!enable) abortEnable = true;
+			return;
+		}
 		if (enable == enabled) return;
-		enabled = enable;
-		if (enable) {
-			for (Class<? extends Module> type : conflicts) {
-				Module other = Modules.active(type);
-				if (other != null) other.setEnabled(false, feedback);
+		transitioning = true;
+		try {
+			if (enable) {
+				if (!activate(feedback)) return;
+			} else {
+				deactivate(true);
 			}
-			Myriad.events().subscribe(this);
-			guardFailures.set(0);
-			try {
-				for (Runnable[] b : bindings) b[0].run();
-				onEnable();
-			} catch (Throwable t) {
-				LOG.error("{} failed to enable", id, t);
-				error("Failed to enable: " + t);
-				enabled = false;
-				Myriad.events().unsubscribe(this);
-				stopBindings();
-				return;
-			}
-		} else {
-			Myriad.events().unsubscribe(this);
-			Myriad.jobs().cancel(this);
-			Myriad.tickSpeed().clear(this);
-			Myriad.breaking().cancel(this);
-			Myriad.building().stop(this);
-			Myriad.placement().cancel(this);
-			// The server slot it held and what it borrowed into the hotbar go back now, not when they'd time out.
-			Myriad.inventory().release(this);
-			Myriad.inventory().giveBack(this);
-			try {
-				onDisable();
-			} catch (Throwable t) {
-				LOG.error("{} failed to disable cleanly", id, t);
-			}
-			stopBindings();
-			// After its own clean-up, so what it held off doesn't come back while it's still flying, say.
-			Modules.resume(this);
+		} finally {
+			transitioning = false;
 		}
 		Myriad.events().post(new ModuleToggleEvent(this, enabled));
 		Myriad.config().markDirty();
@@ -254,6 +268,82 @@ public abstract class Module implements Identified {
 			Myriad.chat(Component.literal(name).withStyle(ChatFormatting.WHITE).append(Component.literal(enabled ? " enabled" : " disabled")
 				.withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED)), "myriad:toggle:" + id);
 		}
+	}
+
+	private boolean activate(boolean feedback) {
+		abortEnable = false;
+		boolean entered = false;
+		try {
+			if (!canEnable() || abortEnable) {
+				deactivate(false);
+				return false;
+			}
+			for (Class<? extends Module> type : conflicts) {
+				Module other = Modules.active(type);
+				if (other != null) other.setEnabled(false, feedback);
+			}
+			Myriad.events().subscribe(this);
+			enabled = true;
+			guardFailures.set(0);
+			while (!abortEnable && startedBindings < bindings.size()) bindings.get(startedBindings++).start.run();
+			if (!abortEnable) {
+				entered = true;
+				onEnable();
+			}
+			if (!abortEnable) return true;
+		} catch (Throwable t) {
+			LOG.error("{} failed to enable", id, t);
+			deactivate(entered);
+			error("Failed to enable: " + t);
+			return false;
+		}
+		deactivate(entered);
+		return false;
+	}
+
+	private void deactivate(boolean entered) {
+		enabled = false;
+		cleanup(() -> Myriad.events().unsubscribe(this));
+		cleanup(() -> Myriad.jobs().cancel(this));
+		cleanup(() -> Myriad.tickSpeed().clear(this));
+		cleanup(() -> Myriad.breaking().cancel(this));
+		cleanup(() -> Myriad.building().stop(this));
+		cleanup(() -> Myriad.placement().cancel(this));
+		cleanup(() -> Myriad.inventory().release(this));
+		cleanup(() -> Myriad.inventory().giveBack(this));
+		cleanup(() -> Myriad.inventory().spare(this, null));
+		cleanup(() -> Myriad.inventory().unmask(this));
+		if (entered) cleanup(this::onDisable);
+		while (startedBindings > 0) cleanup(bindings.get(--startedBindings).stop);
+		if (overrides != null) {
+			List<Setting<?>> owned = overrides;
+			overrides = null;
+			for (Setting<?> setting : owned) cleanup(() -> setting.release(this));
+		}
+		cleanup(() -> Modules.resume(this));
+	}
+
+	private void cleanup(Runnable action) {
+		try {
+			action.run();
+		} catch (Throwable t) {
+			LOG.error("{} failed to clean up", id, t);
+		}
+	}
+
+	/** Core's record of a temporary setting override to take off on disable. */
+	@ApiStatus.Internal
+	public final void trackOverride(Setting<?> setting, boolean added) {
+		if (added) {
+			if (overrides == null) overrides = new ArrayList<>();
+			if (!overrides.contains(setting)) overrides.add(setting);
+		} else if (overrides != null) overrides.remove(setting);
+	}
+
+	/** Called before subscribing or changing conflicting modules. Return false to decline activation. */
+	@ApiStatus.AvailableSince("2.20.0")
+	protected boolean canEnable() {
+		return true;
 	}
 
 	/**
@@ -295,16 +385,6 @@ public abstract class Module implements Identified {
 		return true;
 	}
 
-	private void stopBindings() {
-		for (Runnable[] b : bindings) {
-			try {
-				b[1].run();
-			} catch (Throwable t) {
-				LOG.error("{} failed to stop a helper", id, t);
-			}
-		}
-	}
-
 	/**
 	 * Runs {@code start} each time the module turns on (right away if it already is), before {@link #onEnable}, and
 	 * {@code stop} each time it turns off, after {@link #onDisable}. Helpers that hold resources only while their
@@ -312,8 +392,27 @@ public abstract class Module implements Identified {
 	 * so make them once (in the constructor or a field initialiser).
 	 */
 	public void whileEnabled(Runnable start, Runnable stop) {
-		bindings.add(new Runnable[]{start, stop});
-		if (enabled) start.run();
+		bindings.add(new Binding(start, stop));
+		if (enabled && startedBindings == bindings.size() - 1) {
+			startedBindings++;
+			start.run();
+		}
+	}
+
+	/**
+	 * Subscribe a dedicated listener while this module is on and the condition holds. Rechecks only on enable
+	 * and when a listed setting changes. Call once during construction, e.g. {@code listenWhile(filter, rain::get, rain)}.
+	 */
+	@ApiStatus.AvailableSince("2.20.0")
+	protected final void listenWhile(Object listener, BooleanSupplier condition, Setting<?>... dependencies) {
+		Runnable update = () -> {
+			if (enabled && condition.getAsBoolean()) Myriad.events().subscribe(listener);
+			else Myriad.events().unsubscribe(listener);
+		};
+		whileEnabled(update, () -> Myriad.events().unsubscribe(listener));
+		for (Setting<?> setting : dependencies) setting.onChanged(value -> {
+			if (enabled) update.run();
+		});
 	}
 
 	/**
@@ -388,13 +487,15 @@ public abstract class Module implements Identified {
 	 */
 	protected final void formerNames(String... names) {
 		formerNames = List.of(names);
+		aliases = null;
 	}
 
 	/** The ids this module was saved under before, from {@link #formerNames}; only once it's registered. */
 	public List<MyriadId> formerIds() {
+		if (aliases != null) return aliases;
 		List<MyriadId> ids = new ArrayList<>(formerNames.size());
 		for (String n : formerNames) ids.add(n.indexOf(':') > 0 ? MyriadId.parse(n) : MyriadId.of(id().namespace(), MyriadId.toPath(n)));
-		return ids;
+		return aliases = List.copyOf(ids);
 	}
 
 	/** Brings settings saved at {@code savedVersion} up to {@link #settingsVersion}, step by step. */

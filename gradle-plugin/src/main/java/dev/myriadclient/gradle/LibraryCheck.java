@@ -74,7 +74,8 @@ public abstract class LibraryCheck extends DefaultTask {
 		String id = String.valueOf(report.get("id"));
 		boolean invite = getInviteOnly().get() || "invite".equals(report.get("access"));
 		List<String> problems = new ArrayList<>();
-		if (RESERVED.matcher(id).matches() && !(id.startsWith("myriad") && fromMyriad(report.get("updates"))))
+		boolean myriad = fromMyriad(report.get("updates")) || report.get("updates") == null && Boolean.TRUE.equals(report.get("myriadSources"));
+		if (RESERVED.matcher(id).matches() && !(id.startsWith("myriad") && myriad))
 			problems.add("the id " + id + " is kept for Myriad (its own repositories excepted), Minecraft or a mod loader: choose another");
 		List<String> keys = report.get("keys") instanceof List<?> l ? (List<String>) l : List.of();
 		if (keys.isEmpty()) problems.add("no signing key in fabric.mod.json (custom.myriad.keys): ./gradlew generateSigningKey makes one");
@@ -114,6 +115,6 @@ public abstract class LibraryCheck extends DefaultTask {
 	 * allowed. The Library checks the repository's real owner itself; this only spares Myriad's addons a false refusal.
 	 */
 	static boolean fromMyriad(Object updates) {
-		return updates instanceof String repo && repo.toLowerCase(java.util.Locale.ROOT).startsWith("myriadclient/");
+		return updates instanceof String repo && repo.matches("(?i)MyriadClient/[a-z0-9_.-]+");
 	}
 }

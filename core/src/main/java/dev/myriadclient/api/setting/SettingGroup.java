@@ -30,6 +30,7 @@ public class SettingGroup {
 	private final String name;
 	private final String id;
 	private final List<Setting<?>> settings = new ArrayList<>();
+	private final List<Setting<?>> view = Collections.unmodifiableList(settings);
 	private boolean expanded = true;
 	private java.util.function.Supplier<Boolean> visible = () -> true;
 
@@ -71,7 +72,7 @@ public class SettingGroup {
 
 	/** The group's settings in the order they were added; unmodifiable, and follows later additions. */
 	public List<Setting<?>> settings() {
-		return Collections.unmodifiableList(settings);
+		return view;
 	}
 
 	/** Whether the group shows open in the settings window: the first group of a set starts open, the rest folded. */

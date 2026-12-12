@@ -324,13 +324,18 @@ public final class ShareManager implements ConfigShares {
 		ControlPanelImpl trial = how == Apply.AS_CONTROL_PANEL && !share.modules().isEmpty() ? newPanel(shortened(share.title())) : null;
 		Set<String> trying = trial == null ? Set.of() : trialMembers(array(doc, "modules"), id -> Myriad.modules().get(MyriadId.parse(id)).isPresent());
 
+		Map<Module, Boolean> toggles = new LinkedHashMap<>();
 		for (JsonElement e : array(doc, "modules")) {
 			try {
-				applyModule(e.getAsJsonObject(), trial, trying, applied, missing);
+				applyModule(e.getAsJsonObject(), trial, trying, applied, missing, toggles);
 			} catch (RuntimeException ex) {
 				LOG.warn("Skipped a shared module it couldn't read: {}", e, ex);
 			}
 		}
+
+		// Match profile restore: onEnable can now read another module's imported settings.
+		toggles.forEach((module, on) -> { if (!on) module.disable(); });
+		toggles.forEach((module, on) -> { if (on) module.enable(); });
 
 		Map<String, ControlPanelImpl> sharedPanels = new HashMap<>();
 		for (JsonElement e : array(doc, "controlPanels")) {
@@ -424,7 +429,7 @@ public final class ShareManager implements ConfigShares {
 	}
 
 	/** One module of a share taken in: as the player's settings, or into {@code trial} (a control panel to try) if it's one {@code trying}. */
-	private static void applyModule(JsonObject entry, @Nullable ControlPanelImpl trial, Set<String> trying, List<String> applied, List<String> missing) {
+	private static void applyModule(JsonObject entry, @Nullable ControlPanelImpl trial, Set<String> trying, List<String> applied, List<String> missing, Map<Module, Boolean> toggles) {
 		String id = entry.get("id").getAsString();
 		Module m = Myriad.modules().get(MyriadId.parse(id)).orElse(null);
 		if (m == null) {
@@ -435,10 +440,10 @@ public final class ShareManager implements ConfigShares {
 		if (trial != null) {
 			if (!trying.contains(id)) return;
 			trial.members.set(withMember(trial.members.get(), m.id()));
-			forEachShared(m, settings, (s, value) -> trial.remember(id, m.settings.keyOf(s), value));
+			forEachShared(m, settings, (s, value) -> trial.remember(m.id().toString(), m.settings.keyOf(s), value));
 		} else {
 			replace(m, settings);
-			if (entry.has("enabled")) m.setEnabled(entry.get("enabled").getAsBoolean());
+			if (entry.has("enabled")) toggles.put(m, entry.get("enabled").getAsBoolean());
 		}
 		applied.add(m.name());
 	}

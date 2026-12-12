@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ServiceCoverageTest {
 	private static final List<String> CONVENIENCES = List.of(
-		"Placement.place/3", "Placement.canPlace/2",
+		"Inventory.prepareClicks/1", "Placement.place/3", "Placement.canPlace/2",
 		"Rotations.request/4", "Rotations.request/5", "Rotations.lookAt/3", "Rotations.lookAt/4", "Rotations.isFacing/3");
 
 	@Test

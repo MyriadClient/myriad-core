@@ -9,6 +9,7 @@ import dev.myriadclient.api.event.events.BlockUpdateEvent;
 import dev.myriadclient.api.event.events.TeleportEvent;
 import dev.myriadclient.api.event.events.TickEvent;
 import dev.myriadclient.api.event.events.WorldEvent;
+import dev.myriadclient.api.job.Job;
 import dev.myriadclient.api.service.Building;
 import dev.myriadclient.api.util.Threads;
 import dev.myriadclient.impl.MyriadImpl;
@@ -65,6 +66,17 @@ public final class BuildManager implements Building {
 	@Override
 	public List<Build> running() {
 		return builds.stream().filter(Build::isRunning).map(Build.class::cast).toList();
+	}
+
+	@Override
+	public Build findFor(Job<?> job) {
+		if (job == null) return null;
+		Job<?> root = job.root();
+		for (int i = 0; i < builds.size(); i++) {
+			BuildRun build = builds.get(i);
+			if (build.isRunning() && build.owner instanceof Job<?> owner && owner.root() == root) return build;
+		}
+		return null;
 	}
 
 	@Subscribe(priority = Priority.HIGH)

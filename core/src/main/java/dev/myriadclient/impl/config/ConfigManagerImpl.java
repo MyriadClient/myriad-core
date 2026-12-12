@@ -23,6 +23,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -141,28 +143,11 @@ public final class ConfigManagerImpl implements ConfigManager {
 	private void loadProfile(String name) {
 		Path dir = profileDir(name);
 		rawModules = Objects.requireNonNullElseGet(readObject(dir.resolve("modules.json")), JsonObject::new);
+		Map<Module, JsonObject> entries = new LinkedHashMap<>();
 		for (Module m : myriad.modules()) {
 			if (m.isMirror()) continue;
-			JsonElement e = savedEntry(m);
-			if (e == null || !e.isJsonObject()) {
-				m.settings.resetAll();
-				m.setEnabledSilently(false);
-				continue;
-			}
-			JsonObject o = e.getAsJsonObject();
-			if (o.has("settings") && o.get("settings").isJsonObject()) {
-				JsonObject settings = o.getAsJsonObject("settings");
-				int version = intOr(o, "version", 1);
-				if (version < m.settingsVersion()) {
-					try {
-						m.upgradeSavedSettings(settings, version);
-					} catch (RuntimeException ex) {
-						LOG.error("Could not update the saved settings of {} from version {}", m.id(), version, ex);
-					}
-				}
-				m.settings.fromJson(settings);
-			}
-			m.setEnabledSilently(o.has("enabled") && o.get("enabled").getAsBoolean());
+			JsonElement saved = savedEntry(m);
+			entries.put(m, saved != null && saved.isJsonObject() ? saved.getAsJsonObject() : new JsonObject());
 		}
 		rawAddonSettings = Objects.requireNonNullElseGet(readObject(dir.resolve("addons.json")), JsonObject::new);
 		for (AddonSettings a : myriad.addonSettings()) {
@@ -170,11 +155,44 @@ public final class ConfigManagerImpl implements ConfigManager {
 			if (e != null && e.isJsonObject()) a.settings().fromJson(e.getAsJsonObject());
 			else a.settings().resetAll();
 		}
+		restoreModules(entries);
 		// Before the windows: a control panel's window needs its panel.
 		myriad.controlManager().load(readObject(dir.resolve("controls.json")));
 		myriad.wheelManager().load(readObject(dir.resolve("wheels.json")));
 		JsonObject ui = readObject(dir.resolve("ui.json"));
 		myriad.windowManager().load(ui);
+	}
+
+	/** Migrations may enable another module. Stage those requests even if its entry comes later. */
+	static void restoreModules(Map<Module, JsonObject> entries) {
+		Map<Module, Boolean> desired = new LinkedHashMap<>();
+		try {
+			entries.forEach((m, entry) -> {
+				JsonElement enabled = entry.get("enabled");
+				m.stageEnabled(enabled != null && enabled.isJsonPrimitive() && enabled.getAsBoolean());
+			});
+			entries.forEach((m, entry) -> {
+				int version = intOr(entry, "version", 1);
+				if (version >= m.settingsVersion() || !entry.has("settings") || !entry.get("settings").isJsonObject()) return;
+				JsonObject migrated = entry.getAsJsonObject("settings").deepCopy();
+				try {
+					m.upgradeSavedSettings(migrated, version);
+					entry.add("settings", migrated);
+				} catch (RuntimeException ex) {
+					LOG.error("Could not update the saved settings of {} from version {}", m.id(), version, ex);
+				}
+			});
+			entries.forEach((m, entry) -> {
+				JsonElement settings = entry.get("settings");
+				if (settings != null && settings.isJsonObject()) m.settings.fromJson(settings.getAsJsonObject());
+				else m.settings.resetAll();
+			});
+			for (Module m : entries.keySet()) desired.put(m, m.stagedEnabled());
+		} finally {
+			for (Module m : entries.keySet()) m.stageEnabled(null);
+		}
+		desired.forEach((m, on) -> { if (!on) m.setEnabledSilently(false); });
+		desired.forEach((m, on) -> { if (on) m.setEnabledSilently(true); });
 	}
 
 	/** A module's saved entry, moving it over from an id it was saved under before if it was renamed. */

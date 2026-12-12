@@ -39,6 +39,15 @@ class ShareableSettingsTest {
 	}
 
 	@Test
+	void sharedValuesKeepStableKeysAcrossDisplayRenames() {
+		var renamed = general.integer("Search Range").id("legacy").build();
+		renamed.set(7);
+		JsonObject group = ShareManager.shareable(settings, false).getAsJsonObject("general");
+		assertEquals(7, group.get("legacy").getAsInt());
+		assertFalse(group.has("search_range"));
+	}
+
+	@Test
 	void protectedIsMarkedOnTheSetting() {
 		assertTrue(webhook.isProtected());
 		assertFalse(range.isProtected());

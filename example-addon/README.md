@@ -33,7 +33,7 @@ numbered steps.
 | `waypoints/WaypointStore.java` | addon state shared by several features, saved with `AddonStorage` |
 | `waypoints/Waypoint.java` | an immutable record with its own JSON form |
 | `modules/Waypoints.java` | setting groups, theme-role colours, `Render3DEvent` boxes and lines, `Render2DEvent` world labels, reacting to vanilla with `ScreenOpenEvent` |
-| `modules/AutoTool.java` | the `Myriad.inventory()` service (`select`, `pullToHotbar`), `Mining` helpers, soft integration with another addon by id |
+| `modules/AutoTool.java` | the `Myriad.inventory()` service (`select`, `borrow`), `Mining` helpers, soft integration with another addon by id |
 | `modules/BlockSearch.java` | finding blocks cheaply: `ChunkCache` (once per chunk, again on changes), `BlockScan` palette skipping, cached meshes instead of a render handler |
 | `modules/Trajectories.java` | `Trajectory.launch`/`simulate` for the held item and projectiles in flight; `TickCached` so paths cost once per tick, not per frame |
 | `modules/HoleEsp.java` | `Holes.scan` through a `ChunkCache` with `neighbours()` and no mesher; `Holes.holeOf` for the module list |
@@ -47,6 +47,9 @@ numbered steps.
 | `hud/SessionStatsHud.java`, `hud/NearestWaypointHud.java` | `TextHudPanel` HUD elements with the standard style options and a title-screen preview |
 | `stats/SessionStats.java` | an always-on `@Subscribe` listener that isn't a module |
 | `bar/TpsBarWidget.java` | a top-bar widget using `Myriad.server()` and the theme palette |
+
+[WalkTest.java](src/test/java/com/example/myriadaddon/WalkTest.java) exercises a module with the test kit.
+Run it with `./gradlew :example-addon:test` from the repository root.
 
 Run it from the repository root with `./gradlew :example-addon:runClient -PopenUi`. That starts the game with
 Myriad, Essentials and this addon.

@@ -1,5 +1,6 @@
 package dev.myriadclient.impl.service;
 
+import dev.myriadclient.impl.addon.StartupScope;
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.event.Priority;
 import dev.myriadclient.api.event.Subscribe;
@@ -99,6 +100,7 @@ public final class JobRunner implements JobEngine.Host {
 		Myriad.inventory().release(job);
 		Myriad.inventory().giveBack(job);
 		Myriad.inventory().unmask(job);
+		Myriad.inventory().spare(job, null);
 		Myriad.tickSpeed().clear(job);
 	}
 
@@ -109,6 +111,10 @@ public final class JobRunner implements JobEngine.Host {
 
 	@Override
 	public void post(Object event) {
+		if (event instanceof JobEvent.Started start && start.isRoot()) {
+			StartupScope scope = StartupScope.current();
+			if (scope != null) scope.add(start.job()::cancel);
+		}
 		// Every root that fails or is cancelled says why in the log: notices are toasts, gone a moment later.
 		if (event instanceof JobEvent.Finished f && f.isRoot()) {
 			if (f.job().state() != Job.State.DONE) LOG.info("{} ended: {}", f.job(), f.job().why());

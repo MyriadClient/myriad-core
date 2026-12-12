@@ -1,6 +1,7 @@
 package dev.myriadclient.api.setting;
 
 import com.google.gson.JsonElement;
+import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.registry.MyriadId;
 import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.Nullable;
@@ -40,8 +41,9 @@ public abstract class Setting<T> {
 
 	/** The display name, as given to the builder. */
 	protected final String name;
-	/** {@link #name} in snake_case: the key in config files. */
+	/** Default key derived from the display name. Use {@link #id()} for the effective key. */
 	protected final String id;
+	private @Nullable String explicitId;
 	/** The tooltip text; empty for none. */
 	protected final String description;
 	/**
@@ -107,9 +109,9 @@ public abstract class Setting<T> {
 		return name;
 	}
 
-	/** Stable key used in config files: the name in snake_case. */
+	/** Stable key in config files, the name in snake_case unless the builder specified an id. */
 	public String id() {
-		return id;
+		return explicitId == null ? id : explicitId;
 	}
 
 	/** The tooltip text; empty for none. */
@@ -135,9 +137,11 @@ public abstract class Setting<T> {
 	 */
 	public void override(Object owner, Layer layer, String label, T value, @Nullable Consumer<T> editor) {
 		T before = get();
+		T validated = validate(copy(value));
 		if (overrides == null) overrides = new ArrayList<>(1);
 		overrides.removeIf(o -> o.owner() == owner);
-		overrides.add(new Layered<>(owner, layer, label, validate(copy(value)), editor));
+		overrides.add(new Layered<>(owner, layer, label, validated, editor));
+		if (owner instanceof Module module) module.trackOverride(this, true);
 		if (!Objects.equals(before, get())) changed();
 	}
 
@@ -153,6 +157,7 @@ public abstract class Setting<T> {
 		if (overrides == null) return;
 		T before = get();
 		if (!overrides.removeIf(o -> o.owner() == owner)) return;
+		if (owner instanceof Module module) module.trackOverride(this, false);
 		if (overrides.isEmpty()) overrides = null;
 		if (!Objects.equals(before, get())) changed();
 	}
@@ -359,6 +364,15 @@ public abstract class Setting<T> {
 		/** From {@link #protect()}; off by default, on for coordinates and file paths. */
 		protected boolean protect;
 		SettingGroup group;
+		private @Nullable String id;
+
+		/** Keeps this snake_case key in profiles, shares and commands when the displayed name changes. */
+		@ApiStatus.AvailableSince("2.20.0")
+		public B id(String id) {
+			if (id.isEmpty() || !id.equals(MyriadId.toPath(id))) throw new IllegalArgumentException("Invalid setting id " + id);
+			this.id = id;
+			return (B) this;
+		}
 
 		/** A builder for a setting called {@code name}, with the type's own default value. */
 		protected Builder(String name, T defaultValue) {
@@ -422,6 +436,7 @@ public abstract class Setting<T> {
 		public S build() {
 			S s = create();
 			((Setting<?>) s).isProtected = protect;
+			((Setting<?>) s).explicitId = id;
 			if (onChanged != null) s.onChanged(onChanged);
 			if (group != null) group.add(s);
 			return s;

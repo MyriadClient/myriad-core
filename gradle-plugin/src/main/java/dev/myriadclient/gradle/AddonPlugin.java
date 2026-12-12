@@ -154,6 +154,19 @@ public final class AddonPlugin implements Plugin<Project> {
 			dependencies.add("implementation", "dev.myriadclient:myriad:" + versions.get("myriad_version"));
 		}
 
+		// Test-only fixtures are opt-in and versioned with the core the addon compiles against.
+		if (project.file("src/test").isDirectory() && (core != null || Boolean.parseBoolean(String.valueOf(project.findProperty("myriadTestKit"))))) {
+			dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter:5.11.4");
+			dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher:1.11.4");
+			if (core != null) {
+				dependencies.add("testImplementation", project.files(core.getTasks().named("testKitJar")));
+			} else if (coreDir != null) {
+				dependencies.add("testImplementation", project.fileTree(coreDir + "/core/build/testkit", t -> t.include("*-testkit.jar")));
+			} else {
+				dependencies.add("testImplementation", "dev.myriadclient:myriad:" + versions.get("myriad_version") + ":testkit");
+			}
+		}
+
 		Object essentialsDir = project.findProperty("essentialsDir");
 		Object essentials = project.findProperty("essentials_version");
 		if (essentialsDir != null) {

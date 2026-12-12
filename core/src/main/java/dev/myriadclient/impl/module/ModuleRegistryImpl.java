@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ModuleRegistryImpl extends RegistryImpl<Module> implements ModuleRegistry {
 	/** Exact class to instance, read without locking so per-frame lookups stay cheap. */
 	private final Map<Class<?>, Module> byClass = new ConcurrentHashMap<>();
+	private final Map<MyriadId, Module> aliases = new HashMap<>();
 	/** {@link #groups()} as worked out from these module and group snapshots; worked out again once either changes. */
 	private volatile Groups groups;
 
@@ -40,6 +41,7 @@ public final class ModuleRegistryImpl extends RegistryImpl<Module> implements Mo
 		if (module.group() == null) module.assignGroup(ModuleGroup.addonWindow(owner, addonName(owner)));
 		super.register(module, owner);
 		byClass.put(module.getClass(), module);
+		for (MyriadId former : module.formerIds()) aliases.putIfAbsent(former, module);
 		return module;
 	}
 
@@ -47,7 +49,13 @@ public final class ModuleRegistryImpl extends RegistryImpl<Module> implements Mo
 	public synchronized boolean unregister(MyriadId id) {
 		Optional<Module> m = get(id);
 		boolean removed = super.unregister(id);
-		if (removed) byClass.remove(m.get().getClass(), m.get());
+		if (removed) {
+			byClass.remove(m.get().getClass(), m.get());
+			if (!m.get().formerIds().isEmpty()) {
+				aliases.clear();
+				for (Module module : values()) for (MyriadId former : module.formerIds()) aliases.putIfAbsent(former, module);
+			}
+		}
 		return removed;
 	}
 
@@ -55,9 +63,7 @@ public final class ModuleRegistryImpl extends RegistryImpl<Module> implements Mo
 	@Override
 	public synchronized Optional<Module> get(MyriadId id) {
 		Optional<Module> m = super.get(id);
-		if (m.isPresent()) return m;
-		for (Module module : values()) if (module.formerIds().contains(id)) return Optional.of(module);
-		return Optional.empty();
+		return m.isPresent() ? m : Optional.ofNullable(aliases.get(id));
 	}
 
 	@Override

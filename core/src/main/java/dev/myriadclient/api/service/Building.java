@@ -3,6 +3,7 @@ package dev.myriadclient.api.service;
 import dev.myriadclient.api.annotation.RenderThread;
 import dev.myriadclient.api.build.Blueprint;
 import dev.myriadclient.api.build.Build;
+import dev.myriadclient.api.job.Job;
 import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.Nullable;
 
@@ -250,4 +251,8 @@ public interface Building {
 
 	/** The builds running now, as a new list. */
 	List<Build> running();
+
+	/** The oldest running build in this job tree, or null between builds or for a null job. No snapshot allocation. */
+	@ApiStatus.AvailableSince("2.20.0")
+	@Nullable Build findFor(@Nullable Job<?> job);
 }
