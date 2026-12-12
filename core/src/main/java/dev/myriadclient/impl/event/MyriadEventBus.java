@@ -8,6 +8,7 @@ import dev.myriadclient.api.event.ListenerFlag;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.Subscription;
 import dev.myriadclient.api.event.events.PacketEvent;
+import dev.myriadclient.api.event.events.WorldEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,6 +64,7 @@ public final class MyriadEventBus implements EventBus {
 	private long order;
 	private volatile Function<Class<?>, String> ownerResolver = Class::getName;
 	private volatile BooleanSupplier inGame = () -> true;
+	private volatile boolean betweenWorlds;
 	/** Whether this is the render thread, for {@code @Subscribe(thread = RENDER)} handlers. */
 	private volatile BooleanSupplier renderThread = () -> true;
 	/** Events posted off the render thread, for its handlers that want them there: delivered at the next tick's start. */
@@ -89,7 +91,7 @@ public final class MyriadEventBus implements EventBus {
 	 */
 	public void deliverDeferred() {
 		if (deferred.isEmpty()) return;
-		boolean inGame = this.inGame.getAsBoolean();
+		boolean inGame = !betweenWorlds && this.inGame.getAsBoolean();
 		Profiler profiler = this.profiler;
 		for (Deferred d; (d = deferred.poll()) != null; ) {
 			Listener l = d.listener;
@@ -173,10 +175,12 @@ public final class MyriadEventBus implements EventBus {
 
 	@Override
 	public <E> E post(E event) {
+		// A player can still exist for a tick after a kick. Keep in-game handlers idle until the next join.
+		if (event instanceof WorldEvent) betweenWorlds = event instanceof WorldEvent.Leave;
 		Listener[] listeners = event instanceof PacketEvent p ? packetListenersFor(event.getClass(), p.packet().getClass()) : listenersFor(event.getClass());
 		if (listeners.length == 0) return event;
 		Cancellable cancellable = event instanceof Cancellable c ? c : null;
-		boolean inGame = this.inGame.getAsBoolean();
+		boolean inGame = !betweenWorlds && this.inGame.getAsBoolean();
 		Profiler profiler = this.profiler;
 		// Asked only if a handler wants the render thread (none of the hot ones do).
 		int onRender = -1;

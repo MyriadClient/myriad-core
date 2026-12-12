@@ -114,6 +114,10 @@ class ModuleLifecycleTest {
 			assertTrue(demo.isEnabled());
 			assertNull(work.current());
 			client.tick();
+			assertNull(work.current(), "a tick while disconnected must not restart the job");
+			Myriad.events().post(WorldEvent.Join.INSTANCE);
+			client.tick();
+			assertNotNull(work.current());
 			assertNotSame(first, work.current());
 			work.current().cancel();
 			client.assertReleased(demo);

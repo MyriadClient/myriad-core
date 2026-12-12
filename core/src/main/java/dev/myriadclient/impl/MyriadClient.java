@@ -106,7 +106,8 @@ public class MyriadClient implements ClientModInitializer {
 		});
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> bus.post(WorldEvent.Join.INSTANCE));
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> bus.post(WorldEvent.Leave.INSTANCE));
+		// A kick can arrive on Netty's thread. Leave handlers cancel jobs and release client state.
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> bus.post(WorldEvent.Leave.INSTANCE)));
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> bus.post(GameReadyEvent.INSTANCE));
 
