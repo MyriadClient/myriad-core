@@ -17,7 +17,9 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 `dev.myriadclient.impl` is internal and may change in any release. Addons declare the oldest core they support in `fabric.mod.json`
 (`"depends": {"myriad": ">=2.0.0"}`) and can check `Myriad.isAtLeast("2.1.0")` for newer features.
 
-## Unreleased
+## 2.20.0
+
+For Minecraft 26.3.
 
 ### Addon development
 
@@ -37,6 +39,30 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
   avoid allocating lists during lookups. `Inventory.prepareClicks(count)` checks a batch before preparing input.
 - The addon plugin checks event signatures and packet filters. Set `myriadTestKit=true` for module unit tests.
   Library preflight recognizes the official source repository when an addon omits its update source.
+
+### Faster placing
+
+- **About 14% more placements a second: up to 25.7 instead of 22.5.** Paper (2b2t too) keeps 9 placements or uses
+  in a 300 ms window and drops the rest. Myriad waited 380 ms between bursts of 9, and since builds place at the
+  start of a tick, that came to one burst every 8 ticks. Timed bursts on 2b2t (as 1.20.5 and as 26.3) showed a 10th
+  placement 314 ms after the first 9 was never dropped, so arrival times there vary by only a few ms. The wait is now
+  345 ms, a burst every 7 ticks. Scaffold, the Printer, Highway Builder and everything else that places get faster.
+- A placement made after a tick's movement packet goes out at the start of the next tick, and now counts from then:
+  counted from when it was made, it could reach the server less than 300 ms before the 10th after it, which Paper
+  dropped (about 1 placement in 70 when the wait was 340 ms).
+
+### Fixes
+
+- **Scaffolding is placed the way players build it.** A scaffolding clicked with scaffolding in hand takes the click
+  itself, and the item carries the new one on: clicking its top puts it at the end of that run, the way you face, and a
+  side puts it on top of that column. Core refused those clicks (the clicked block wasn't the space wanted) and only
+  ever clicked the blocks touching the space, so a schematic's scaffolding went in only where something held it up
+  directly. Now a build (the Printer) hangs runs and platforms up to 6 out from one support and carries towers up,
+  clicking a run's top or a column's side in reach. The server measures reach to the block clicked, so a run's far
+  end goes in past reach. A click that would leave a block 7 from support (it would fall) isn't made, a scaffolding
+  clicked counts as the whole block it is while you hold scaffolding, and one placed since the last movement packet
+  (not yet in Grim's world) is clicked the next tick.
+- A solved click's reach is measured to the block clicked, as the server measures it, not to the space filled.
 
 ## 2.19.2
 
