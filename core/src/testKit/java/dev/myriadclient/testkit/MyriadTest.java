@@ -1,5 +1,6 @@
 package dev.myriadclient.testkit;
 
+import com.google.gson.JsonObject;
 import dev.myriadclient.FakeApi;
 import dev.myriadclient.api.Myriad;
 import dev.myriadclient.api.event.events.InputEvent;
@@ -45,6 +46,23 @@ public final class MyriadTest implements AutoCloseable {
 	public void tick() {
 		Myriad.events().post(TickEvent.Pre.INSTANCE);
 		Myriad.events().post(TickEvent.Post.INSTANCE);
+	}
+
+	/** Simulates disconnecting. In-game handlers stay suspended until join. */
+	public void leave() {
+		Myriad.events().post(WorldEvent.Leave.INSTANCE);
+	}
+
+	/** Simulates joining. Call tick to start world bindings and jobs. */
+	public void join() {
+		Myriad.events().post(WorldEvent.Join.INSTANCE);
+	}
+
+	/** Runs profile migrations against a private copy of the settings object. */
+	public JsonObject migrate(Module module, int fromVersion, JsonObject settings) {
+		JsonObject copy = settings.deepCopy();
+		module.upgradeSavedSettings(copy, fromVersion);
+		return copy;
 	}
 
 	/** Checks the resources simulated by this fixture. */

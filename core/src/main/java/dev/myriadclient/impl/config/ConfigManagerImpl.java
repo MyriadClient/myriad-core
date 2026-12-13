@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
@@ -67,6 +69,8 @@ public final class ConfigManagerImpl implements ConfigManager {
 	private JsonObject rawModules = new JsonObject();
 	private JsonObject rawAddonSettings = new JsonObject();
 	private JsonObject rawKeyActions = new JsonObject();
+	/** A failed migration must stay readable by the previous addon and retry on the next load. */
+	private Set<Module> failedMigrations = Set.of();
 	private boolean loading;
 	private long dirtySince = -1;
 
@@ -155,7 +159,7 @@ public final class ConfigManagerImpl implements ConfigManager {
 			if (e != null && e.isJsonObject()) a.settings().fromJson(e.getAsJsonObject());
 			else a.settings().resetAll();
 		}
-		restoreModules(entries);
+		failedMigrations = restoreModules(entries);
 		// Before the windows: a control panel's window needs its panel.
 		myriad.controlManager().load(readObject(dir.resolve("controls.json")));
 		myriad.wheelManager().load(readObject(dir.resolve("wheels.json")));
@@ -164,7 +168,8 @@ public final class ConfigManagerImpl implements ConfigManager {
 	}
 
 	/** Migrations may enable another module. Stage those requests even if its entry comes later. */
-	static void restoreModules(Map<Module, JsonObject> entries) {
+	static Set<Module> restoreModules(Map<Module, JsonObject> entries) {
+		Set<Module> failed = new LinkedHashSet<>();
 		Map<Module, Boolean> desired = new LinkedHashMap<>();
 		try {
 			entries.forEach((m, entry) -> {
@@ -174,25 +179,30 @@ public final class ConfigManagerImpl implements ConfigManager {
 			entries.forEach((m, entry) -> {
 				int version = intOr(entry, "version", 1);
 				if (version >= m.settingsVersion() || !entry.has("settings") || !entry.get("settings").isJsonObject()) return;
+				// A migration can also request changes to other modules. Roll back just this step on failure.
+				entries.keySet().forEach(module -> desired.put(module, module.stagedEnabled()));
 				JsonObject migrated = entry.getAsJsonObject("settings").deepCopy();
 				try {
 					m.upgradeSavedSettings(migrated, version);
 					entry.add("settings", migrated);
 				} catch (RuntimeException ex) {
-					LOG.error("Could not update the saved settings of {} from version {}", m.id(), version, ex);
+					desired.forEach(Module::stageEnabled);
+					failed.add(m);
+					LOG.error("Could not migrate {} from version {}. Keeping its original settings and leaving it off until reload.", m.id(), version, ex);
 				}
 			});
 			entries.forEach((m, entry) -> {
 				JsonElement settings = entry.get("settings");
-				if (settings != null && settings.isJsonObject()) m.settings.fromJson(settings.getAsJsonObject());
+				if (!failed.contains(m) && settings != null && settings.isJsonObject()) m.settings.fromJson(settings.getAsJsonObject());
 				else m.settings.resetAll();
 			});
-			for (Module m : entries.keySet()) desired.put(m, m.stagedEnabled());
+			for (Module m : entries.keySet()) desired.put(m, !failed.contains(m) && m.stagedEnabled());
 		} finally {
 			for (Module m : entries.keySet()) m.stageEnabled(null);
 		}
 		desired.forEach((m, on) -> { if (!on) m.setEnabledSilently(false); });
 		desired.forEach((m, on) -> { if (on) m.setEnabledSilently(true); });
+		return failed;
 	}
 
 	/** A module's saved entry, moving it over from an id it was saved under before if it was renamed. */
@@ -207,6 +217,25 @@ public final class ConfigManagerImpl implements ConfigManager {
 			}
 		}
 		return null;
+	}
+
+	static JsonObject saveModules(JsonObject rawModules, Iterable<Module> registered, Set<Module> failedMigrations) {
+		JsonObject modules = rawModules.deepCopy();
+		modules.addProperty(FORMAT_KEY, FORMAT);
+		for (Module m : registered) {
+			if (m.isMirror() || failedMigrations.contains(m)) continue;
+			JsonElement before = modules.get(m.id().toString());
+			JsonObject prev = before != null && before.isJsonObject() ? before.getAsJsonObject() : new JsonObject();
+			JsonObject prevSettings = prev.has("settings") && prev.get("settings").isJsonObject() ? prev.getAsJsonObject("settings") : null;
+			// Settings saved by a newer version of the module keep their version, so they aren't migrated again later.
+			int version = Math.max(m.settingsVersion(), intOr(prev, "version", 1));
+			JsonObject o = new JsonObject();
+			o.addProperty("enabled", m.savesEnabled());
+			if (version > 1) o.addProperty("version", version);
+			o.add("settings", m.settings.toJson(prevSettings));
+			modules.add(m.id().toString(), o);
+		}
+		return modules;
 	}
 
 	/** Builds the JSON on this (render) thread; writes on the IO thread if {@code async}. */
@@ -229,21 +258,7 @@ public final class ConfigManagerImpl implements ConfigManager {
 		for (KeyAction a : myriad.keyActions()) keys.addProperty(a.id().toString(), a.bind().serialize());
 		global.add("keyActions", keys);
 
-		JsonObject modules = rawModules.deepCopy();
-		modules.addProperty(FORMAT_KEY, FORMAT);
-		for (Module m : myriad.modules()) {
-			if (m.isMirror()) continue;
-			JsonElement before = modules.get(m.id().toString());
-			JsonObject prev = before != null && before.isJsonObject() ? before.getAsJsonObject() : new JsonObject();
-			JsonObject prevSettings = prev.has("settings") && prev.get("settings").isJsonObject() ? prev.getAsJsonObject("settings") : null;
-			// Settings saved by a newer version of the module keep their version, so they aren't migrated again later.
-			int version = Math.max(m.settingsVersion(), intOr(prev, "version", 1));
-			JsonObject o = new JsonObject();
-			o.addProperty("enabled", m.savesEnabled());
-			if (version > 1) o.addProperty("version", version);
-			o.add("settings", m.settings.toJson(prevSettings));
-			modules.add(m.id().toString(), o);
-		}
+		JsonObject modules = saveModules(rawModules, myriad.modules(), failedMigrations);
 		rawModules = modules;
 		JsonObject addons = rawAddonSettings.deepCopy();
 		addons.addProperty(FORMAT_KEY, FORMAT);

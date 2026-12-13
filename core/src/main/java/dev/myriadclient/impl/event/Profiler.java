@@ -1,5 +1,6 @@
 package dev.myriadclient.impl.event;
 
+import com.sun.management.ThreadMXBean;
 import dev.myriadclient.api.event.events.Render2DEvent;
 import dev.myriadclient.api.event.events.Render3DEvent;
 import dev.myriadclient.api.event.events.TickEvent;
@@ -7,6 +8,7 @@ import dev.myriadclient.api.job.Job;
 import dev.myriadclient.api.module.Module;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -18,11 +20,20 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Times every event handler while it's installed on the bus: per owner (a module, a service, a listener object), the
  * time spent in tick handlers, render handlers and everything else over the last second, and the blocks its handlers
- * read through the level on the render thread. Each running job is timed too, under its own name. Costs two
- * {@code nanoTime} reads per handler call, so it's only on while the Profiler panel is open or {@code .profiler} asked
+ * read through the level on the render thread. Each running job is timed too, under its own name. Timing and allocation
+ * counters run only while the Profiler panel is open or {@code .profiler} asked
  * for it. Where the numbers point at a pattern core has a tool for, an owner gets a {@linkplain Entry#hint() hint}.
  */
 public final class Profiler {
+	private final @Nullable ThreadMXBean memory =
+		ManagementFactory.getThreadMXBean() instanceof ThreadMXBean bean
+			&& bean.isThreadAllocatedMemorySupported() && bean.isThreadAllocatedMemoryEnabled() ? bean : null;
+
+	/** Samples this thread only, without enabling any JVM-wide counters. */
+	public long allocatedBytes() {
+		return memory == null ? -1 : memory.getCurrentThreadAllocatedBytes();
+	}
+
 	private static final long WINDOW_NS = 1_000_000_000L;
 	/** Render handlers taking this long a second are worth caching per tick (2 ms: a frame's share at 120 fps). */
 	static final long RENDER_HINT_NS = 2_000_000;
@@ -40,6 +51,8 @@ public final class Profiler {
 		final String addon;
 		final AtomicLong tick = new AtomicLong(), render = new AtomicLong(), other = new AtomicLong(), calls = new AtomicLong();
 		final AtomicLong reads = new AtomicLong(), overBudget = new AtomicLong();
+		final AtomicLong allocated = new AtomicLong();
+		volatile long bytes;
 		volatile long tickNs, renderNs, otherNs, callCount, readCount, overBudgetTicks;
 
 		Entry(Object owner, String addon) {
@@ -89,6 +102,15 @@ public final class Profiler {
 			return callCount;
 		}
 
+		/** Inclusive thread allocations during this owner's callbacks in the last second. */
+		public long allocatedBytes() {
+			return bytes;
+		}
+
+		private void addBytes(long before, long after) {
+			if (before >= 0 && after > before) allocated.addAndGet(after - before);
+		}
+
 		/** Blocks read a second through the level, by handlers on the render thread. */
 		public long blockReads() {
 			return readCount;
@@ -133,8 +155,10 @@ public final class Profiler {
 		return blockReads;
 	}
 
-	void record(Object owner, String addon, Class<?> event, long nanos, long reads) {
+	void record(Object owner, String addon, Class<?> event, long nanos, long reads, long before) {
+		long after = allocatedBytes();
 		Entry e = entry(owner, addon);
+		e.addBytes(before, after);
 		if (TickEvent.class.isAssignableFrom(event)) e.tick.addAndGet(nanos);
 		else if (event == Render3DEvent.class || event == Render2DEvent.class) e.render.addAndGet(nanos);
 		else e.other.addAndGet(nanos);
@@ -145,8 +169,10 @@ public final class Profiler {
 	}
 
 	/** One tick of a root job took {@code nanos}, against a budget of {@code budget}. */
-	public void recordJob(Job<?> job, String addon, long nanos, long budget) {
+	public void recordJob(Job<?> job, String addon, long nanos, long budget, long before) {
+		long after = allocatedBytes();
 		Entry e = entry(job, addon);
+		e.addBytes(before, after);
 		e.tick.addAndGet(nanos);
 		e.calls.incrementAndGet();
 		if (nanos > budget) e.overBudget.incrementAndGet();
@@ -171,6 +197,7 @@ public final class Profiler {
 			e.renderNs = e.render.getAndSet(0);
 			e.otherNs = e.other.getAndSet(0);
 			e.callCount = e.calls.getAndSet(0);
+			e.bytes = e.allocated.getAndSet(0);
 			e.readCount = e.reads.getAndSet(0);
 			e.overBudgetTicks = e.overBudget.getAndSet(0);
 		}

@@ -200,17 +200,18 @@ public final class MyriadEventBus implements EventBus {
 	}
 
 	private void invoke(Listener l, Object event, Profiler profiler) {
-		long start = 0, reads = 0;
+		long start = 0, reads = 0, bytes = -1;
 		if (profiler != null) {
-			start = System.nanoTime();
+			bytes = profiler.allocatedBytes();
 			reads = Profiler.blockReads();
+			start = System.nanoTime();
 		}
 		try {
 			l.invoker.accept(event);
 		} catch (Throwable t) {
 			onFailure(l, event, t);
 		}
-		if (profiler != null) profiler.record(l.ownerObject, l.owner, l.type, System.nanoTime() - start, Profiler.blockReads() - reads);
+		if (profiler != null) profiler.record(l.ownerObject, l.owner, l.type, System.nanoTime() - start, Profiler.blockReads() - reads, bytes);
 	}
 
 	@Override

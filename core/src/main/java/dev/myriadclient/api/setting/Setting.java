@@ -1,6 +1,7 @@
 package dev.myriadclient.api.setting;
 
 import com.google.gson.JsonElement;
+import dev.myriadclient.api.event.Subscription;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.registry.MyriadId;
 import org.jetbrains.annotations.ApiStatus;
@@ -54,7 +55,7 @@ public abstract class Setting<T> {
 	/** The player's own value, the one saved: subclasses read and write it for saving, parsing and in-place edits. */
 	protected T value;
 	private final Supplier<Boolean> visible;
-	private final List<Consumer<T>> listeners = new ArrayList<>(1);
+	private @Nullable ChangeListeners<T> listeners;
 	private @Nullable SettingGroup group;
 	/** Values laid over the player's, lowest first by layer; null when there are none (the usual case). */
 	private @Nullable List<Layered<T>> overrides;
@@ -263,8 +264,7 @@ public abstract class Setting<T> {
 	 */
 	public void changed() {
 		if (muted) return;
-		T now = get();
-		for (Consumer<T> l : listeners) l.accept(now);
+		if (listeners != null) listeners.fire(get());
 		if (group != null) group.owner().changed(this);
 		globalChangeHook.run();
 	}
@@ -286,11 +286,22 @@ public abstract class Setting<T> {
 
 	/**
 	 * Runs {@code listener} with the value in effect each time it changes, by the player, an override or code. Returns
-	 * this setting. A listener can't be removed, so add it once.
+	 * this setting. For a removable listener use {@link #watch}.
 	 */
 	public Setting<T> onChanged(Consumer<T> listener) {
-		listeners.add(listener);
+		listeners().add(listener);
 		return this;
+	}
+
+	/** Like {@link #onChanged} with a handle to stop listening. Subscribe and unsubscribe on the render thread. */
+	@ApiStatus.AvailableSince("2.20.0")
+	public Subscription watch(Consumer<T> listener) {
+		return listeners().watch(listener);
+	}
+
+	private ChangeListeners<T> listeners() {
+		if (listeners == null) listeners = new ChangeListeners<>();
+		return listeners;
 	}
 
 	/** The group it was built into or added to; null for a setting made on its own. */

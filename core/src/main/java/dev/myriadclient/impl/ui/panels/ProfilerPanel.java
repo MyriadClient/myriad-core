@@ -218,6 +218,7 @@ public final class ProfilerPanel extends WidgetPanel {
 			if (tick >= 0.005) list.add("tick " + ms(tick));
 			if (render >= 0.005) list.add("render " + ms(render));
 			if (other >= 0.005) list.add("other " + ms(other));
+			if (e.allocatedBytes() > 0) list.add(String.format(Locale.ROOT, "%.1f KiB/s allocated", e.allocatedBytes() / 1024.0));
 			list.add(calls + "×");
 			this.parts = String.join(" · ", list);
 			String hint = e.hint();

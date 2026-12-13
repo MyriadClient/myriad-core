@@ -337,7 +337,8 @@ public final class CoreCommands {
 					for (Profiler.Entry e : p.snapshot()) {
 						if (n++ >= 10) break;
 						String blocks = e.blockReads() > 0 ? String.format(Locale.ROOT, ", %,d blocks/s", e.blockReads()) : "";
-						info(String.format(Locale.ROOT, "%s: %.2f ms/s (tick %.2f, render %.2f%s)", e.name(), e.totalMs(), e.tickMs(), e.renderMs(), blocks));
+						String bytes = e.allocatedBytes() > 0 ? String.format(Locale.ROOT, ", %.1f KiB/s allocated", e.allocatedBytes() / 1024.0) : "";
+						info(String.format(Locale.ROOT, "%s: %.2f ms/s (tick %.2f, render %.2f%s%s)", e.name(), e.totalMs(), e.tickMs(), e.renderMs(), blocks, bytes));
 					}
 					if (n == 0) info("Nothing measured yet");
 					for (Profiler.Entry e : p.snapshot()) if (e.hint() != null) info(e.name() + ": " + e.hint());

@@ -2,6 +2,9 @@ package dev.myriadclient.api.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import dev.myriadclient.api.event.Subscription;
+import dev.myriadclient.api.registry.MyriadId;
+import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -19,7 +22,7 @@ import java.util.function.Consumer;
 public class Settings {
 	private final List<SettingGroup> groups = new ArrayList<>();
 	private final List<SettingGroup> view = Collections.unmodifiableList(groups);
-	private final List<Consumer<Setting<?>>> listeners = new ArrayList<>(1);
+	private @Nullable ChangeListeners<Setting<?>> listeners;
 
 	/**
 	 * Returns the group with this name, creating it if needed (exact name, case and all). A new group is added after the
@@ -29,11 +32,19 @@ public class Settings {
 	 */
 	public SettingGroup group(String name) {
 		for (SettingGroup g : groups) if (g.name().equals(name)) return g;
-		SettingGroup g = new SettingGroup(this, name);
-		if (g.id().isEmpty()) throw new IllegalArgumentException("Empty setting group id for '" + name + "'");
+		return group(MyriadId.toPath(name), name);
+	}
+
+	/** Creates a group with an explicit, stable snake_case key, or returns the matching group. */
+	@ApiStatus.AvailableSince("2.20.0")
+	public SettingGroup group(String id, String name) {
+		if (id.isEmpty() || !id.equals(MyriadId.toPath(id))) throw new IllegalArgumentException("Invalid setting group id '" + id + "'");
 		for (SettingGroup other : groups) {
-			if (other.id().equals(g.id())) throw new IllegalArgumentException("Groups '" + other.name() + "' and '" + name + "' share id '" + g.id() + "'");
+			if (other.id().equals(id) && other.name().equals(name)) return other;
+			if (other.id().equals(id) || other.name().equals(name))
+				throw new IllegalArgumentException("Group '" + name + "' (" + id + ") conflicts with '" + other.name() + "' (" + other.id() + ")");
 		}
+		SettingGroup g = new SettingGroup(this, id, name);
 		// The first group (a module's "General") starts open; the rest are sub-menus and start folded.
 		g.setExpanded(groups.isEmpty());
 		groups.add(g);
@@ -45,11 +56,22 @@ public class Settings {
 	 * cached from the settings, e.g. {@code settings.onAnyChanged(s -> storage.invalidateAll())}.
 	 */
 	public void onAnyChanged(Consumer<Setting<?>> listener) {
-		listeners.add(listener);
+		listeners().add(listener);
+	}
+
+	/** Like {@link #onAnyChanged} with a handle to stop listening. Subscribe and unsubscribe on the render thread. */
+	@ApiStatus.AvailableSince("2.20.0")
+	public Subscription watch(Consumer<Setting<?>> listener) {
+		return listeners().watch(listener);
+	}
+
+	private ChangeListeners<Setting<?>> listeners() {
+		if (listeners == null) listeners = new ChangeListeners<>();
+		return listeners;
 	}
 
 	void changed(Setting<?> setting) {
-		for (Consumer<Setting<?>> l : listeners) l.accept(setting);
+		if (listeners != null) listeners.fire(setting);
 	}
 
 	/** The groups in the order they were made; unmodifiable, and follows later additions. */

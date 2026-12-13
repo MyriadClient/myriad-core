@@ -1,6 +1,5 @@
 package dev.myriadclient.api.setting;
 
-import dev.myriadclient.api.registry.MyriadId;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvent;
@@ -34,10 +33,10 @@ public class SettingGroup {
 	private boolean expanded = true;
 	private java.util.function.Supplier<Boolean> visible = () -> true;
 
-	SettingGroup(Settings owner, String name) {
+	SettingGroup(Settings owner, String id, String name) {
 		this.owner = owner;
 		this.name = name;
-		this.id = MyriadId.toPath(name);
+		this.id = id;
 	}
 
 	/** The heading shown in the settings window. */
@@ -49,7 +48,7 @@ public class SettingGroup {
 		return owner;
 	}
 
-	/** {@link #name()} in snake_case: the key the group's settings are saved under. */
+	/** Stable group key for profiles, shares and commands. */
 	public String id() {
 		return id;
 	}

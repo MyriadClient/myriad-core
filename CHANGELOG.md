@@ -21,6 +21,13 @@ Before 1.0 a minor release could also remove what an earlier one had deprecated.
 
 ### Addon development
 
+- Bind continuous work with `ModuleJob.loop`, scope callbacks with `whenActive` and bind resources with `whileInWorld`.
+- Keep stable setting group IDs, unsubscribe with `watch` and migrate shared values with `migrateValues`.
+  A failed profile migration preserves the original data for the next load.
+- The addon plugin uses Myriad Testing 0.2.0 by default. Set `testing_version` to choose another version.
+- The profiler reports per-owner allocations during handlers and job ticks on supported JVMs.
+- Generate a module and its test with `createModule createTest -Pmodule=com.example.Waypoints`.
+  The test kit supports disconnects, rejoins and profile migrations.
 - Core rolls back failed module starts and releases module-owned overrides, masks and spare predicates on shutdown.
   Use `canEnable()` for preconditions and `listenWhile` to subscribe a helper only when its options need it.
 - Addon startup rollback covers event listeners, custom setting widgets and root jobs. Use `ctx.onRollback` for custom resources.

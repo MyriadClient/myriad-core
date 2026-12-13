@@ -3,17 +3,22 @@ package dev.myriadclient.impl.share;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.myriadclient.api.module.Module;
+import dev.myriadclient.api.module.Tags;
 import dev.myriadclient.api.setting.BoolSetting;
+import dev.myriadclient.api.setting.SavedSettings;
 import dev.myriadclient.api.setting.IntSetting;
 import dev.myriadclient.api.setting.SettingGroup;
 import dev.myriadclient.api.setting.Settings;
 import dev.myriadclient.api.setting.StringSetting;
+import dev.myriadclient.testkit.MyriadTest;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShareableSettingsTest {
@@ -65,5 +70,38 @@ class ShareableSettingsTest {
 		JsonArray settingsOnly = JsonParser.parseString("""
 			[{"id": "a:kill_aura", "enabled": false}, {"id": "a:scaffold"}]""").getAsJsonArray();
 		assertEquals(Set.of("a:kill_aura", "a:scaffold"), ShareManager.trialMembers(settingsOnly, id -> true), "none on: all of them");
+	}
+
+	@Test
+	void sharesUseOnlyDataMigrationsAndLeaveTheOriginalIntact() {
+		try (var client = MyriadTest.create()) {
+			var demo = client.register(new Module(Tags.WORLD, "Demo", "") {
+				boolean profile;
+				@Override public int settingsVersion() { return 3; }
+				@Override protected void migrateSettings(int version, SavedSettings saved) {
+					profile = true;
+					super.migrateSettings(version, saved);
+				}
+				@Override protected void migrateValues(int version, SavedSettings saved) {
+					if (version == 1) saved.renameGroup("legacy", "general");
+					if (version == 2) saved.rename("general", "old", "value");
+				}
+			});
+			var entry = JsonParser.parseString("""
+				{"settings":{"legacy":{"old":7}}}
+				""").getAsJsonObject();
+			assertTrue(ShareManager.sharedValues(demo, entry).has("legacy"));
+			entry.addProperty("settingsVersion", 1);
+			var upgraded = ShareManager.sharedValues(demo, entry);
+			assertEquals(7, upgraded.getAsJsonObject("general").get("value").getAsInt());
+			assertFalse(demo.profile);
+			assertTrue(entry.getAsJsonObject("settings").has("legacy"));
+			assertEquals(upgraded, client.migrate(demo, 1, entry.getAsJsonObject("settings")));
+			assertTrue(demo.profile);
+			entry.addProperty("settingsVersion", 4);
+			assertThrows(IllegalArgumentException.class, () -> ShareManager.sharedValues(demo, entry));
+			entry.addProperty("settingsVersion", "1");
+			assertThrows(IllegalArgumentException.class, () -> ShareManager.sharedValues(demo, entry));
+		}
 	}
 }

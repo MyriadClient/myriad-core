@@ -41,6 +41,22 @@ class ProfilerTest {
 		}
 	}
 
+	@Test
+	void countsAllocationsOnlyInsideHandlersAndResetsTheWindow() {
+		org.junit.jupiter.api.Assumptions.assumeTrue(profiler.allocatedBytes() >= 0);
+		var listener = new Object() {
+			byte[] data;
+			@Subscribe void tick(TickEvent.Pre e) { data = new byte[8192]; }
+		};
+		bus.setProfiler(profiler);
+		bus.subscribe(listener);
+		bus.post(TickEvent.Pre.INSTANCE);
+		nextSecond();
+		assertTrue(entry(listener).allocatedBytes() >= 8192);
+		nextSecond();
+		assertEquals(0, entry(listener).allocatedBytes());
+	}
+
 	@AfterEach
 	void stop() {
 		bus.setProfiler(null);
@@ -90,8 +106,8 @@ class ProfilerTest {
 	@Test
 	void heavyRenderHandlersArePointedAtTickCaching() {
 		Object esp = new Object(), light = new Object();
-		profiler.record(esp, "test", Render3DEvent.class, 3_000_000, 0);
-		profiler.record(light, "test", Render3DEvent.class, 500_000, 0);
+		profiler.record(esp, "test", Render3DEvent.class, 3_000_000, 0, -1);
+		profiler.record(light, "test", Render3DEvent.class, 500_000, 0, -1);
 		nextSecond();
 		assertTrue(entry(esp).hint().contains("TickCached"), entry(esp).hint());
 		assertNull(entry(light).hint());
@@ -101,8 +117,8 @@ class ProfilerTest {
 	void aJobOverItsBudgetIsNamedAndNotCountedTwice() {
 		JobEngine engine = new JobEngine(new Host());
 		Job<?> job = engine.start("Owner", Step.until("Wait", () -> false, Integer.MAX_VALUE).named("Gather"));
-		profiler.recordJob(job, "test", 3_000_000, 2_000_000);
-		profiler.recordJob(job, "test", 1_000_000, 2_000_000);
+		profiler.recordJob(job, "test", 3_000_000, 2_000_000, -1);
+		profiler.recordJob(job, "test", 1_000_000, 2_000_000, -1);
 		nextSecond();
 		Profiler.Entry e = entry(job);
 		assertTrue(e.isJob());

@@ -75,6 +75,8 @@ public final class AddonPlugin implements Plugin<Project> {
 		dependencies(project, versions);
 		java(project);
 		gametests(project);
+		CreateSource.register(project, "createModule", false);
+		CreateSource.register(project, "createTest", true);
 		devClient(project);
 		TaskProvider<CheckApiOnly> checkApiOnly = project.getTasks().register("checkApiOnly", CheckApiOnly.class, t -> {
 			t.setGroup("verification");
@@ -309,7 +311,7 @@ public final class AddonPlugin implements Plugin<Project> {
 			dependencies.add(gametest.getImplementationConfigurationName(), project.files(newest));
 		} else {
 			Object version = project.findProperty("testing_version");
-			dependencies.add(gametest.getImplementationConfigurationName(), "dev.myriadclient:myriad-testing:" + (version != null ? version : "0.1.0"));
+			dependencies.add(gametest.getImplementationConfigurationName(), "dev.myriadclient:myriad-testing:" + (version != null ? version : "0.2.0"));
 		}
 		// Declaring one mod means declaring them all: the addon itself (unless the in-repository core setup did), then its tests.
 		if (loom.getMods().findByName(project.getName()) == null) loom.getMods().create(project.getName(), mod -> mod.sourceSet(main));

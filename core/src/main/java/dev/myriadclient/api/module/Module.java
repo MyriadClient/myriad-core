@@ -2,9 +2,15 @@ package dev.myriadclient.api.module;
 
 import com.google.gson.JsonObject;
 import dev.myriadclient.api.Myriad;
+import dev.myriadclient.api.event.Priority;
+import dev.myriadclient.api.event.Subscribe;
+import dev.myriadclient.api.event.Subscription;
 import dev.myriadclient.api.event.events.ModuleToggleEvent;
+import dev.myriadclient.api.event.events.TickEvent;
+import dev.myriadclient.api.event.events.WorldEvent;
 import dev.myriadclient.api.registry.Identified;
 import dev.myriadclient.api.registry.MyriadId;
+import dev.myriadclient.api.service.OwnerResources;
 import dev.myriadclient.api.setting.BoolSetting;
 import dev.myriadclient.api.setting.KeybindSetting;
 import dev.myriadclient.api.setting.SavedSettings;
@@ -273,6 +279,7 @@ public abstract class Module implements Identified {
 	private boolean activate(boolean feedback) {
 		abortEnable = false;
 		boolean entered = false;
+		List<Module> displaced = null;
 		try {
 			if (!canEnable() || abortEnable) {
 				deactivate(false);
@@ -280,7 +287,10 @@ public abstract class Module implements Identified {
 			}
 			for (Class<? extends Module> type : conflicts) {
 				Module other = Modules.active(type);
-				if (other != null) other.setEnabled(false, feedback);
+				if (other == null || other == this) continue;
+				if (displaced == null) displaced = new ArrayList<>();
+				displaced.add(other);
+				other.setEnabled(false, feedback);
 			}
 			Myriad.events().subscribe(this);
 			enabled = true;
@@ -293,11 +303,12 @@ public abstract class Module implements Identified {
 			if (!abortEnable) return true;
 		} catch (Throwable t) {
 			LOG.error("{} failed to enable", id, t);
-			deactivate(entered);
-			error("Failed to enable: " + t);
-			return false;
+			cleanup(() -> error("Failed to enable: " + t));
 		}
 		deactivate(entered);
+		if (displaced != null) {
+			for (Module other : displaced.reversed()) cleanup(() -> other.setEnabled(true, feedback));
+		}
 		return false;
 	}
 
@@ -305,14 +316,7 @@ public abstract class Module implements Identified {
 		enabled = false;
 		cleanup(() -> Myriad.events().unsubscribe(this));
 		cleanup(() -> Myriad.jobs().cancel(this));
-		cleanup(() -> Myriad.tickSpeed().clear(this));
-		cleanup(() -> Myriad.breaking().cancel(this));
-		cleanup(() -> Myriad.building().stop(this));
-		cleanup(() -> Myriad.placement().cancel(this));
-		cleanup(() -> Myriad.inventory().release(this));
-		cleanup(() -> Myriad.inventory().giveBack(this));
-		cleanup(() -> Myriad.inventory().spare(this, null));
-		cleanup(() -> Myriad.inventory().unmask(this));
+		OwnerResources.release(this);
 		if (entered) cleanup(this::onDisable);
 		while (startedBindings > 0) cleanup(bindings.get(--startedBindings).stop);
 		if (overrides != null) {
@@ -400,6 +404,45 @@ public abstract class Module implements Identified {
 	}
 
 	/**
+	 * Starts on the first in-game tick while enabled, before jobs run. Stops on leave or disable, whichever
+	 * comes first. Both callbacks run on the render thread. Register once during construction.
+	 */
+	@ApiStatus.AvailableSince("2.20.0")
+	public void whileInWorld(Runnable start, Runnable stop) {
+		class WorldBinding {
+			boolean running;
+
+			@Subscribe(inGame = true, priority = Priority.BEFORE_ACTIONS + 1)
+			private void tick(TickEvent.Pre event) {
+				if (running || !enabled) return;
+				running = true;
+				try {
+					start.run();
+				} catch (RuntimeException | Error failure) {
+					disable();
+					throw failure;
+				}
+			}
+
+			@Subscribe
+			private void leave(WorldEvent.Leave event) {
+				close();
+			}
+
+			void close() {
+				if (!running) return;
+				running = false;
+				stop.run();
+			}
+		}
+		WorldBinding binding = new WorldBinding();
+		whileEnabled(() -> Myriad.events().subscribe(binding), () -> {
+			Myriad.events().unsubscribe(binding);
+			binding.close();
+		});
+	}
+
+	/**
 	 * Subscribe a dedicated listener while this module is on and the condition holds. Rechecks only on enable
 	 * and when a listed setting changes. Call once during construction, e.g. {@code listenWhile(filter, rain::get, rain)}.
 	 */
@@ -409,9 +452,14 @@ public abstract class Module implements Identified {
 			if (enabled && condition.getAsBoolean()) Myriad.events().subscribe(listener);
 			else Myriad.events().unsubscribe(listener);
 		};
-		whileEnabled(update, () -> Myriad.events().unsubscribe(listener));
-		for (Setting<?> setting : dependencies) setting.onChanged(value -> {
-			if (enabled) update.run();
+		List<Subscription> watches = new ArrayList<>(dependencies.length);
+		whileEnabled(() -> {
+			for (Setting<?> setting : dependencies) watches.add(setting.watch(value -> update.run()));
+			update.run();
+		}, () -> {
+			watches.forEach(Subscription::unsubscribe);
+			watches.clear();
+			Myriad.events().unsubscribe(listener);
 		});
 	}
 
@@ -470,6 +518,23 @@ public abstract class Module implements Identified {
 	 * order, before saved settings written by an older {@link #settingsVersion} load.
 	 */
 	protected void migrateSettings(int fromVersion, SavedSettings saved) {
+		migrateValues(fromVersion, saved);
+	}
+
+	/**
+	 * Updates the data alone, both for profiles and for shared settings. Only edit {@code saved}. Shared
+	 * values come from other players and may be previewed without applying them. Keep effects on other
+	 * modules in {@link #migrateSettings}, calling {@code super.migrateSettings} there for this step.
+	 */
+	@ApiStatus.AvailableSince("2.20.0")
+	protected void migrateValues(int fromVersion, SavedSettings saved) {
+	}
+
+	/** Migrates a private copy of a shared document, without running profile-only hooks. */
+	@ApiStatus.Internal
+	public final void upgradeSharedValues(JsonObject values, int version) {
+		SavedSettings saved = new SavedSettings(values);
+		for (int v = version; v < settingsVersion(); v++) migrateValues(v, saved);
 	}
 
 	/**

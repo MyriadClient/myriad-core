@@ -14,6 +14,7 @@ import dev.myriadclient.api.job.Why;
 import dev.myriadclient.api.module.Module;
 import dev.myriadclient.api.registry.Identified;
 import dev.myriadclient.api.service.Notifications;
+import dev.myriadclient.api.service.OwnerResources;
 import dev.myriadclient.impl.event.MyriadEventBus;
 import dev.myriadclient.impl.event.Profiler;
 import dev.myriadclient.impl.util.Clock;
@@ -47,6 +48,7 @@ public final class JobRunner implements JobEngine.Host {
 	public record Ended(Job<?> job, long atMs) {
 	}
 
+	private long bytesBeforeTick;
 	private final JobEngine engine = new JobEngine(this);
 	/** Per stuck root: its tick count when it got stuck, negative once the player was told. */
 	private final Map<Job<?>, Integer> stuckSince = new HashMap<>();
@@ -59,21 +61,21 @@ public final class JobRunner implements JobEngine.Host {
 	@Subscribe(priority = Priority.JOBS, inGame = true)
 	private void onTick(TickEvent.Pre e) {
 		engine.tick();
-		noticeStuck();
+		engine.visitRoots(checkStuck);
 	}
 
-	/** A root stuck for five seconds is named once in a notice that replaces itself, not one per tick. */
-	private void noticeStuck() {
-		List<Job<?>> running = engine.running();
-		stuckSince.keySet().retainAll(running);
-		for (Job<?> root : running) {
-			Job<?> stuck = root.state() == Job.State.PAUSED ? null : JobText.stuck(root);
-			if (stuck == null || stuck.why() == null || stuck.why().is(Why.OUT_OF_REACH)) {
-				stuckSince.remove(root);
-				continue;
-			}
-			Integer since = stuckSince.putIfAbsent(root, root.ticks());
-			if (since == null || since < 0 || root.ticks() - since < STUCK_NOTICE_TICKS) continue;
+	private final Consumer<Job<?>> checkStuck = this::noticeStuck;
+
+	private void noticeStuck(Job<?> root) {
+		Job<?> stuck = root.state() == Job.State.PAUSED ? null : JobText.stuck(root);
+		if (stuck == null || stuck.why() == null || stuck.why().is(Why.OUT_OF_REACH)) {
+			stuckSince.remove(root);
+			return;
+		}
+		Integer since = stuckSince.get(root);
+		if (since == null) {
+			stuckSince.put(root, root.ticks());
+		} else if (since >= 0 && root.ticks() - since >= STUCK_NOTICE_TICKS) {
 			stuckSince.put(root, -1);
 			Myriad.notifications().send(JobText.owner(root), root.name() + " stuck: " + stuck.why(), Notifications.Level.WARNING, 6000,
 				"myriad:job_stuck_" + root.id());
@@ -87,21 +89,14 @@ public final class JobRunner implements JobEngine.Host {
 		return List.copyOf(ended);
 	}
 
-	@Subscribe
+	@Subscribe(priority = Priority.BEFORE_ACTIONS)
 	private void onLeave(WorldEvent.Leave e) {
 		engine.cancelAll(Why.of(Why.LEFT_WORLD, ""));
 	}
 
 	@Override
 	public void release(Job<?> job) {
-		Myriad.placement().cancel(job);
-		Myriad.breaking().cancel(job);
-		Myriad.building().stop(job);
-		Myriad.inventory().release(job);
-		Myriad.inventory().giveBack(job);
-		Myriad.inventory().unmask(job);
-		Myriad.inventory().spare(job, null);
-		Myriad.tickSpeed().clear(job);
+		OwnerResources.release(job);
 	}
 
 	@Override
@@ -117,6 +112,7 @@ public final class JobRunner implements JobEngine.Host {
 		}
 		// Every root that fails or is cancelled says why in the log: notices are toasts, gone a moment later.
 		if (event instanceof JobEvent.Finished f && f.isRoot()) {
+			stuckSince.remove(f.job());
 			if (f.job().state() != Job.State.DONE) LOG.info("{} ended: {}", f.job(), f.job().why());
 			ended.addFirst(new Ended(f.job(), Clock.millis()));
 			while (ended.size() > ENDED_MAX) ended.removeLast();
@@ -136,10 +132,16 @@ public final class JobRunner implements JobEngine.Host {
 	}
 
 	@Override
+	public void beforeTick() {
+		Profiler profiler = ((MyriadEventBus) Myriad.events()).profiler();
+		bytesBeforeTick = profiler == null ? -1 : profiler.allocatedBytes();
+	}
+
+	@Override
 	public void ticked(Job<?> root, long nanos, long budgetNanos) {
 		Profiler profiler = ((MyriadEventBus) Myriad.events()).profiler();
 		if (profiler == null) return;
 		String addon = root.owner() instanceof Identified i ? i.id().namespace() : "myriad";
-		profiler.recordJob(root, addon, nanos, budgetNanos);
+		profiler.recordJob(root, addon, nanos, budgetNanos, bytesBeforeTick);
 	}
 }

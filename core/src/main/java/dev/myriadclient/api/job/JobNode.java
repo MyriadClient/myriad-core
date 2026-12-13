@@ -24,6 +24,8 @@ final class JobNode<T> implements Job<T> {
 	private State state = State.QUEUED;
 	private @Nullable Why why;
 	private boolean paused;
+	/** Invalidates pending completions even if the job resumes before they arrive. */
+	int pauses;
 	private int ticks;
 	private double progress = Double.NaN;
 	private @Nullable String status;
@@ -143,6 +145,7 @@ final class JobNode<T> implements Job<T> {
 		if (!state.isActive() || paused) return;
 		boolean told = ancestorPaused();
 		paused = true;
+		pauses++;
 		if (!told) slot.pauseOwn();
 		set(State.PAUSED, why);
 	}

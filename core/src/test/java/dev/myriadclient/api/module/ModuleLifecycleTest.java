@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -122,6 +123,76 @@ class ModuleLifecycleTest {
 			work.current().cancel();
 			client.assertReleased(demo);
 			assertEquals(2, stops.size());
+		}
+	}
+
+	@Test
+	void activationFailureRestoresDisplacedModule() {
+		try (var client = MyriadTest.create()) {
+			Demo previous = client.register(new Demo("Previous"));
+			previous.enable();
+			Demo replacement = client.register(new Demo("Replacement") {
+				{ conflictsWith(Demo.class); }
+				@Override protected void onEnable() {
+					assertFalse(previous.isEnabled());
+					disable();
+				}
+			});
+			replacement.enable();
+			client.assertReleased(replacement);
+			assertTrue(previous.isEnabled());
+		}
+	}
+
+	@Test
+	void worldBindingsRunOncePerVisit() {
+		try (var client = MyriadTest.create()) {
+			Demo demo = client.register(new Demo("Visitor"));
+			List<String> calls = new ArrayList<>();
+			demo.whileInWorld(() -> calls.add("start"), () -> calls.add("stop"));
+			demo.enable();
+			client.tick();
+			client.tick();
+			client.leave();
+			client.tick();
+			assertEquals(List.of("start", "stop"), calls);
+			client.join();
+			client.tick();
+			demo.disable();
+			client.leave();
+			assertEquals(List.of("start", "stop", "start", "stop"), calls);
+		}
+	}
+
+	@Test
+	void loopDropsCompletionsAcrossPauseAndWorldChange() {
+		try (var client = MyriadTest.create()) {
+			Demo demo = client.register(new Demo("Loop"));
+			List<String> calls = new ArrayList<>();
+			var work = ModuleJob.loop(demo, "Work", () -> calls.add("tick"))
+				.onStart(() -> calls.add("start")).onPause(() -> calls.add("pause"))
+				.onResume(() -> calls.add("resume")).onStop(() -> calls.add("stop")).build();
+			demo.enable();
+			client.tick();
+			var beforePause = new CompletableFuture<String>();
+			work.whenActive(beforePause, (v, error) -> calls.add(v));
+			var scoped = work.scoped(beforePause);
+			scoped.thenAccept(calls::add);
+			work.current().pause();
+			assertFalse(work.active());
+			work.current().resume();
+			beforePause.complete("stale");
+			assertTrue(scoped.isCancelled());
+			var beforeLeave = new CompletableFuture<String>();
+			work.whenActive(beforeLeave, (v, error) -> calls.add(v));
+			client.leave();
+			client.join();
+			client.tick();
+			beforeLeave.complete("stale");
+			work.whenActive(CompletableFuture.completedFuture("fresh"), (v, error) -> calls.add(v));
+			demo.disable();
+			client.assertReleased(demo);
+			assertEquals(List.of("start", "tick", "pause", "resume", "stop", "start", "tick", "fresh", "stop"), calls);
 		}
 	}
 }

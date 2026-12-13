@@ -50,6 +50,10 @@ public final class JobEngine implements Jobs {
 		/** Core's: writes a line attributed to {@code job} to the log. */
 		void log(Job<?> job, String message);
 
+		/** Starts profiling a root if enabled. */
+		default void beforeTick() {
+		}
+
 		/** A root job's tick took {@code nanos}, against {@code budgetNanos} (for the profiler). */
 		default void ticked(Job<?> root, long nanos, long budgetNanos) {
 		}
@@ -91,8 +95,17 @@ public final class JobEngine implements Jobs {
 	@Override
 	public List<Job<?>> of(Object owner) {
 		List<Job<?>> out = new ArrayList<>();
-		for (Job<?> j : running()) if (j.owner() == owner) out.add(j);
+		for (Slot<?> s : roots) if (!s.isOver() && s.node.owner == owner) out.add(s.node);
+		for (Slot<?> s : starting) if (!s.isOver() && s.node.owner == owner) out.add(s.node);
 		return out;
+	}
+
+	/** Visits active roots after ticking, without copying the list. The visitor must not mutate it. */
+	public void visitRoots(Consumer<Job<?>> visitor) {
+		for (int i = 0, end = roots.size(); i < end; i++) {
+			Slot<?> slot = roots.get(i);
+			if (!slot.isOver()) visitor.accept(slot.node);
+		}
 	}
 
 	@Override
@@ -104,7 +117,7 @@ public final class JobEngine implements Jobs {
 	public void cancel(Object owner) {
 		// A module turning off is why its jobs end, as far as anyone watching is concerned.
 		Why why = owner instanceof Module m && !m.isEnabled() ? Why.of(Why.OWNER_OFF, m.name() + " turned off") : Why.of(Why.CANCELLED, "");
-		for (Slot<?> s : List.copyOf(allRoots())) if (s.node.owner == owner) s.cancel(why);
+		for (Slot<?> s : allRoots()) if (s.node.owner == owner) s.cancel(why);
 	}
 
 	@Override
@@ -140,6 +153,7 @@ public final class JobEngine implements Jobs {
 			for (int i = 0; i < roots.size(); i++) {
 				Slot<?> s = roots.get(i);
 				if (s.isOver()) continue;
+				host.beforeTick();
 				budget.reset();
 				long t0 = System.nanoTime();
 				s.tick();
@@ -150,15 +164,17 @@ public final class JobEngine implements Jobs {
 		} finally {
 			ticking = false;
 			roots.removeIf(Slot::isOver);
-			roots.addAll(starting);
-			starting.clear();
+			if (!starting.isEmpty()) {
+				roots.addAll(starting);
+				starting.clear();
+			}
 			flushChanges();
 		}
 	}
 
 	/** Ends every job: leaving the world. */
 	public void cancelAll(Why why) {
-		for (Slot<?> s : List.copyOf(allRoots())) s.cancel(why);
+		for (Slot<?> s : allRoots()) s.cancel(why);
 		roots.removeIf(Slot::isOver);
 		starting.removeIf(Slot::isOver);
 	}

@@ -203,6 +203,7 @@ public final class ShareManager implements ConfigShares {
 				JsonObject o = new JsonObject();
 				o.addProperty("id", m.id().toString());
 				o.addProperty("enabled", m.isEnabled());
+				o.addProperty("settingsVersion", m.settingsVersion());
 				o.add("settings", shareable(m.settings, binds));
 				o.add("view", ShareView.module(m, binds));
 				mods.add(o);
@@ -428,6 +429,20 @@ public final class ShareManager implements ConfigShares {
 		return on.isEmpty() ? all : on;
 	}
 
+	/** Old shares lack schema information. Keep their existing key-based interpretation. */
+	static JsonObject sharedValues(Module module, JsonObject entry) {
+		JsonObject values = entry.has("settings") ? entry.getAsJsonObject("settings") : new JsonObject();
+		if (!entry.has("settingsVersion")) return values;
+		JsonElement schema = entry.get("settingsVersion");
+		if (!schema.isJsonPrimitive() || !schema.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("Invalid settings version");
+		int version = schema.getAsBigDecimal().intValueExact();
+		if (version < 1 || version > module.settingsVersion()) throw new IllegalArgumentException("Unsupported settings version " + version);
+		if (version == module.settingsVersion()) return values;
+		JsonObject migrated = values.deepCopy();
+		module.upgradeSharedValues(migrated, version);
+		return migrated;
+	}
+
 	/** One module of a share taken in: as the player's settings, or into {@code trial} (a control panel to try) if it's one {@code trying}. */
 	private static void applyModule(JsonObject entry, @Nullable ControlPanelImpl trial, Set<String> trying, List<String> applied, List<String> missing, Map<Module, Boolean> toggles) {
 		String id = entry.get("id").getAsString();
@@ -436,7 +451,14 @@ public final class ShareManager implements ConfigShares {
 			missing.add(entry.has("view") ? entry.getAsJsonObject("view").get("name").getAsString() + " (" + id + ")" : id);
 			return;
 		}
-		JsonObject settings = entry.has("settings") ? entry.getAsJsonObject("settings") : new JsonObject();
+		JsonObject settings;
+		try {
+			settings = sharedValues(m, entry);
+		} catch (RuntimeException ex) {
+			LOG.warn("Skipping incompatible shared settings for {}", id, ex);
+			missing.add(m.name() + " (incompatible settings)");
+			return;
+		}
 		if (trial != null) {
 			if (!trying.contains(id)) return;
 			trial.members.set(withMember(trial.members.get(), m.id()));
