@@ -25,7 +25,7 @@ public interface PacketLimits {
 	/**
 	 * The kinds of packet the budget counts, each with its own limit and window: inventory clicks 76 in any 4.5 seconds
 	 * (79 for {@link #urgent} ones), interactions the anti-cheat profile's {@link AntiCheat.Profile#interactionBudget()}
-	 * in 380 ms (9, after Paper's spam limiter's 300 ms, with a margin for packets bunching up on their way), block
+	 * in 345 ms (9, after Paper's spam limiter's 300 ms, with a margin for packets bunching up on their way), block
 	 * actions 80 in half a second.
 	 */
 	enum Kind {

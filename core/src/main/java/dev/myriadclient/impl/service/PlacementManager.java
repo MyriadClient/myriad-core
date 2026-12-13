@@ -150,8 +150,12 @@ public final class PlacementManager implements Placement {
 		// The click carries its own look, sneak and air placement; range, swing and the rest stay the caller's.
 		Options co = o.withRotate(false).withSneak(c.sneak()).withAirPlace(c.air() || o.airPlace());
 		BlockPlaceContext context = placeContext(c.hit(), hotbarSlot);
-		if (!context.getClickedPos().equals(pos)) return Attempt.refused(pos, Check.OCCUPIED);
-		Check check = spaceCheck(pos, co, context);
+		// Scaffolding clicked with scaffolding: the click lands in the clicked block, and the item moves it on along that
+		// run or up that column (as solved, with the click's own look and sneak).
+		boolean moved = !context.getClickedPos().equals(pos);
+		if (moved && !movesTo(c, hotbarSlot)) return Attempt.refused(pos, Check.OCCUPIED);
+		// Reach is the clicked block's, as the server measures it (a scaffolding run can end past it).
+		Check check = spaceCheck(pos, co, moved ? null : context, c.hit().getBlockPos());
 		if (!check.ok()) return Attempt.refused(pos, check);
 		if (!c.turns()) {
 			// Solved with the look the server has now: held for the next tick (after an aimed click), it would go out after
@@ -172,6 +176,17 @@ public final class PlacementManager implements Placement {
 		float pitch = Math.clamp(c.pitch() + (float) r.nextDouble(-FollowLook.LOOK_JITTER, FollowLook.LOOK_JITTER), -89.9f, 89.9f);
 		queue.add(new Queued(owner, pos, new PlacementAim.Aim(c.hit(), mc.player.getEyeHeight()), hotbarSlot, co, result, tick + QUEUE_TICKS, false, c, yaw, pitch));
 		return new Attempt(pos, Check.OK, result);
+	}
+
+	/** Whether {@code c}'s click, with the look it goes with, is moved by its item onto {@code c.pos()} (see {@link ClickSolver#places}). */
+	private boolean movesTo(Click c, int slot) {
+		float[] look = c.turns() ? new float[]{c.yaw(), c.pitch()} : serverLook();
+		return solver.places(c, c.hit(), placing(slot), look[0], look[1]);
+	}
+
+	/** Whether a block was placed at {@code pos} since the last movement packet (see {@link #placedUnseen}). */
+	boolean placedUnseen(BlockPos pos) {
+		return !placedUnseen.isEmpty() && placedUnseen.contains(pos);
 	}
 
 	@Override
@@ -195,16 +210,19 @@ public final class PlacementManager implements Placement {
 
 	/** Everything but support: replaceable, in range, not pending, no entity in the way, budget left. */
 	private Check spaceCheck(BlockPos pos, Options o) {
-		return spaceCheck(pos, o, null);
+		return spaceCheck(pos, o, null, pos);
 	}
 
-	/** With a click's {@code context}, the space counts as free where vanilla would place there (see {@link #placeContext}). */
-	private Check spaceCheck(BlockPos pos, Options o, @Nullable BlockPlaceContext context) {
+	/**
+	 * With a click's {@code context}, the space counts as free where vanilla would place there (see {@link #placeContext});
+	 * reach is measured to the block {@code clicked}.
+	 */
+	private Check spaceCheck(BlockPos pos, Options o, @Nullable BlockPlaceContext context, BlockPos clicked) {
 		if (mc.player == null || mc.level == null) return Check.UNAVAILABLE;
 		if (isPending(pos) || Myriad.breaking().isPending(pos)) return Check.PENDING;
 		BlockState state = mc.level.getBlockState(pos);
 		if (context != null ? !context.canPlace() : !state.canBeReplaced()) return Check.OCCUPIED;
-		if (Double.isNaN(aims.eyeHeightFor(new AABB(pos), o.range()))) return Check.OUT_OF_RANGE;
+		if (Double.isNaN(aims.eyeHeightFor(new AABB(clicked), o.range()))) return Check.OUT_OF_RANGE;
 		boolean blocked = !mc.level.getEntities((Entity) null, new AABB(pos),
 			e -> e.isAlive() && e.isPickable() || e == mc.player && e.getBoundingBox().intersects(new AABB(pos))).isEmpty();
 		if (blocked) return Check.ENTITY_IN_WAY;
@@ -245,7 +263,7 @@ public final class PlacementManager implements Placement {
 		BlockPlaceContext context = placeContext(hit, hotbarSlot);
 		BlockPos pos = context.getClickedPos();
 		if (airClick(hit, pos) && !o.airPlace()) return Attempt.refused(pos, Check.NO_SUPPORT);
-		Check check = spaceCheck(pos, o, context);
+		Check check = spaceCheck(pos, o, context, pos);
 		if (!check.ok()) return Attempt.refused(pos, check);
 		double eyeHeight = aims.eyeHeightFor(new AABB(hit.getLocation(), hit.getLocation()), o.range());
 		if (Double.isNaN(eyeHeight)) return Attempt.refused(pos, Check.OUT_OF_RANGE);

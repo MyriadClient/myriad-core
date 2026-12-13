@@ -75,13 +75,13 @@ class PacketLimiterTest {
 		// a margin for packets bunching up on their way.
 		PacketLimiter l = limiter();
 		assertEquals(9, l.limit(Kind.INTERACT));
-		assertEquals(380, l.windowMs(Kind.INTERACT));
+		assertEquals(345, l.windowMs(Kind.INTERACT));
 		for (int i = 0; i < 9; i++) {
 			assertTrue(l.canSend(Kind.INTERACT, 1));
 			l.record(Kind.INTERACT);
 		}
 		assertFalse(l.canSend(Kind.INTERACT, 1));
-		now += 379;
+		now += 344;
 		assertFalse(l.canSend(Kind.INTERACT, 1), "not a millisecond early");
 		now += 1;
 		assertTrue(l.canSend(Kind.INTERACT, 9));
@@ -94,17 +94,17 @@ class PacketLimiterTest {
 			l.record(Kind.INTERACT);
 			now += 30;
 		}
-		// The first went 270 ms ago: it frees its place 110 ms on, the second 30 ms after that.
+		// The first went 270 ms ago: it frees its place 75 ms on, the second 30 ms after that.
 		assertFalse(l.canSend(Kind.INTERACT, 1));
-		now += 110;
+		now += 75;
 		assertTrue(l.canSend(Kind.INTERACT, 1));
 		assertFalse(l.canSend(Kind.INTERACT, 2));
 	}
 
 	@Test
 	void papersWindowNeverSeesTenWithJitter() {
-		// Sending whenever the budget lets you, any 10 packets in a row span at least 380 ms, so even with the first
-		// arriving 80 ms later than the tenth (relative to when they went), the server sees them 300 ms apart.
+		// Sending whenever the budget lets you, any 10 packets in a row span at least 345 ms, so even with the first
+		// arriving 45 ms later than the tenth (relative to when they went), the server sees them 300 ms apart.
 		PacketLimiter l = limiter();
 		Random r = new Random(7);
 		List<Long> sentAt = new ArrayList<>();
@@ -118,8 +118,42 @@ class PacketLimiterTest {
 		}
 		for (int i = 0; i + 9 < sentAt.size(); i++) {
 			long span = sentAt.get(i + 9) - sentAt.get(i);
-			assertTrue(span >= 380, "10 within " + span + " ms");
+			assertTrue(span >= 345, "10 within " + span + " ms");
 		}
+	}
+
+	@Test
+	void burstsOfNineGoEverySevenTicks() {
+		// Builds place at the start of a tick: a burst of 9 every 7 ticks (350 ms) never waits, every 6 (300 ms) would.
+		PacketLimiter l = limiter();
+		for (int burst = 0; burst < 10; burst++) {
+			assertTrue(l.canSend(Kind.INTERACT, 9), "burst " + burst);
+			for (int i = 0; i < 9; i++) l.record(Kind.INTERACT);
+			now += 300;
+			assertFalse(l.canSend(Kind.INTERACT, 1));
+			now += 50;
+		}
+	}
+
+	@Test
+	void heldActionsCountFromWhenTheyWentOut() {
+		// 8 placements at the start of a tick, then one made after the movement packet, held and sent 40 ms later at the
+		// next tick's start: the window frees from when it went, not when it was held.
+		PacketLimiter l = limiter();
+		var use = new net.minecraft.network.protocol.game.ServerboundUseItemPacket(net.minecraft.world.InteractionHand.MAIN_HAND, 1, 0, 0);
+		for (int i = 0; i < 8; i++) l.record(use);
+		now += 10;
+		l.record(use); // counted as it's held
+		assertFalse(l.canSend(Kind.INTERACT, 1));
+		now += 40;
+		l.heldWentOut(List.of(use));
+		now += 345 - 50;
+		assertTrue(l.canSend(Kind.INTERACT, 8), "the first 8 have dropped out");
+		assertFalse(l.canSend(Kind.INTERACT, 9), "the held one counts from when it went");
+		now += 40;
+		assertFalse(l.canSend(Kind.INTERACT, 9));
+		now += 10;
+		assertTrue(l.canSend(Kind.INTERACT, 9));
 	}
 
 	@Test

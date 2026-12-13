@@ -32,6 +32,12 @@ final class SendWindow {
 		if (sent > 0) sent--;
 	}
 
+	/** The newest {@code n} sends went out only now (they were held): they count from this moment. */
+	synchronized void restampNewest(int n) {
+		long now = Clock.millis();
+		for (long i = sent - 1; i >= 0 && i >= sent - n && i >= sent - CAPACITY; i--) times[(int) (i % CAPACITY)] = now;
+	}
+
 	/** How many went out in the last window, newest first until one is older than the window. */
 	synchronized int count() {
 		long now = Clock.millis();

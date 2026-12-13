@@ -18,11 +18,14 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ScaffoldingBlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -53,6 +56,8 @@ final class ClickSolver {
 	private static final double JITTER = 3;
 	/** How far off the look may be, in degrees each way, and a click aimed at its point still come out right. */
 	private static final float TOLERANCE = 1.5f;
+	/** How far along a run of scaffolding a click on it carries the new one (vanilla's {@code ScaffoldingBlockItem}). */
+	private static final int SCAFFOLDING_RUN = 7;
 
 	/** {@code air}: into the empty space itself (air placement), not against a block. */
 	private record Candidate(BlockHitResult hit, boolean visible, double distance, boolean sneak, boolean air) {
@@ -64,6 +69,13 @@ final class ClickSolver {
 
 	private final Minecraft mc = Minecraft.getInstance();
 	private final PlacementManager placement;
+	/** A click this solve passed over was on a block Grim hasn't taken in yet ({@link #unseen}). */
+	private boolean waited;
+	/**
+	 * Placing scaffolding: a scaffolding clicked is a whole block, its outline while you hold scaffolding (for the game
+	 * and Grim), not the legs and top it shows otherwise, whose thin sides a look a hair off would miss.
+	 */
+	private boolean wholeScaffolding;
 
 	ClickSolver(PlacementManager placement) {
 		this.placement = placement;
@@ -82,14 +94,23 @@ final class ClickSolver {
 
 	/** A click putting {@code wanted} at the empty (replaceable) {@code pos}: against a neighbour, or into the space itself with air placement. */
 	private Solution place(BlockPos pos, BlockState wanted, ItemStack stack, Placement.Options o) {
+		waited = false;
+		wholeScaffolding = stack.getItem() instanceof ScaffoldingBlockItem;
+		Solution found = placeOn(pos, wanted, stack, o);
+		// Only a block Grim hasn't taken in yet to click: next tick, not held back as if there were none.
+		return !found.found() && waited ? Solution.none(Check.PENDING) : found;
+	}
+
+	private Solution placeOn(BlockPos pos, BlockState wanted, ItemStack stack, Placement.Options o) {
 		List<Face> faces = new ArrayList<>(18);
-		boolean anySupport = false, sneaking = mc.player.isSecondaryUseActive();
+		boolean anySupport = false, sneaking = mc.player.isSecondaryUseActive(), scaffold = stack.getItem() instanceof ScaffoldingBlockItem;
 		for (Direction d : Direction.values()) {
 			BlockPos n = pos.relative(d);
 			BlockState s = mc.level.getBlockState(n);
 			// A block being broken isn't one to click: gone first (in the same tick, as an instant break is), the click
 			// would land in its space instead of beside it.
 			if (s.canBeReplaced() || Myriad.breaking().isPending(n)) continue;
+			if (scaffold && unseen(n)) continue;
 			anySupport = true;
 			// Clicking it would open or toggle it instead, unless sneaking.
 			if (!BlockInfo.isClickable(s) || sneaking) faces.add(new Face(n, d.getOpposite(), false));
@@ -100,12 +121,60 @@ final class ClickSolver {
 		if (!sneaking) {
 			for (Direction d : Direction.values()) {
 				BlockPos n = pos.relative(d);
-				if (!mc.level.getBlockState(n).canBeReplaced() && !Myriad.breaking().isPending(n)) faces.add(new Face(n, d.getOpposite(), true));
+				if (!mc.level.getBlockState(n).canBeReplaced() && !Myriad.breaking().isPending(n) && !(scaffold && unseen(n))) faces.add(new Face(n, d.getOpposite(), true));
 			}
 		}
+		if (scaffold) scaffoldingFaces(pos, faces, o.range());
 		if (faces.isEmpty()) return Solution.none(anySupport ? Check.NOT_VISIBLE : Check.NO_SUPPORT);
 		int count = BlockRules.count(wanted);
 		return solve(pos, wanted, faces, stack, r -> r.is(wanted.getBlock()) && BlockRules.placedMatches(r, wanted) && BlockRules.count(r) <= count, count, o);
+	}
+
+	/**
+	 * Scaffolding further off whose click the item moves to {@code pos}, as players build hanging runs and towers: the top
+	 * of one in a run leading here (the new one goes on at the run's end, the way you face), or its face this way while
+	 * sneaking (through the run); a side of one in the column below (on top of the column), or its top while sneaking.
+	 * The server measures reach to the block clicked, so a run can be carried on past reach. Only clicks the solver
+	 * simulates landing here are kept: past 7 from support, or with a gap in the run, there's none.
+	 */
+	private void scaffoldingFaces(BlockPos pos, List<Face> faces, double range) {
+		for (Direction d : Direction.Plane.HORIZONTAL) {
+			BlockPos.MutableBlockPos at = pos.mutable();
+			for (int i = 0; i < SCAFFOLDING_RUN; i++) {
+				if (!scaffolding(at.move(d.getOpposite()))) break;
+				BlockPos s = at.immutable();
+				addFace(faces, new Face(s, Direction.UP, false));
+				addFace(faces, new Face(s, d, true));
+			}
+		}
+		BlockPos.MutableBlockPos at = pos.mutable();
+		for (int i = 0, most = (int) Math.ceil(range) + 2; i < most; i++) {
+			if (!scaffolding(at.move(Direction.DOWN))) break;
+			BlockPos s = at.immutable();
+			for (Direction d : Direction.Plane.HORIZONTAL) addFace(faces, new Face(s, d, false));
+			addFace(faces, new Face(s, Direction.UP, true));
+		}
+	}
+
+	/** Scaffolding to click, or carry a run on through: there, not being broken, and in Grim's world already (see {@link #unseen}). */
+	private boolean scaffolding(BlockPos pos) {
+		return mc.level.getBlockState(pos).is(Blocks.SCAFFOLDING) && !Myriad.breaking().isPending(pos) && !unseen(pos);
+	}
+
+	/**
+	 * Placed since the last movement packet: Grim takes a placement into its world only with the next one, so a click on
+	 * that scaffolding is a click on air to it (AirLiquidPlace), and a run carried on through it ends there for Grim. This
+	 * tick's movement packet is made to go (standing still, none would for up to a second), and the next tick it's clicked.
+	 */
+	private boolean unseen(BlockPos pos) {
+		if (!placement.placedUnseen(pos)) return false;
+		Myriad.rotations().sendRotationThisTick();
+		waited = true;
+		return true;
+	}
+
+	private static void addFace(List<Face> faces, Face face) {
+		if (!faces.contains(face)) faces.add(face);
 	}
 
 	/** A click adding one more of the block at {@code pos} (a candle, a pickle, a layer, a slab's other half), keeping it placed as {@code wanted} has it. */
@@ -155,7 +224,7 @@ final class ClickSolver {
 		for (Face face : faces) {
 			boolean air = empty && face.clicked.equals(pos);
 			// On the block's real outline (a slab's top is half way up), not the cube around it.
-			for (Vec3 point : Reach.clickPoints(face.clicked, face.face, spread)) {
+			for (Vec3 point : points(face, spread)) {
 				double d = eyes.distanceToSqr(point);
 				if (d > range * range) continue;
 				anyInRange = true;
@@ -257,6 +326,37 @@ final class ClickSolver {
 		mc.player.xRotO = pitchO;
 	}
 
+	/** Where on {@code face} to click: {@link Reach#clickPoints}, or on the whole block for scaffolding ({@link #wholeScaffolding}). */
+	private List<Vec3> points(Face face, boolean spread) {
+		if (!wholeScaffolding(face.clicked)) return Reach.clickPoints(face.clicked, face.face, spread);
+		Direction.Axis axis = face.face.getAxis();
+		Direction.Axis u = axis == Direction.Axis.X ? Direction.Axis.Y : Direction.Axis.X, v = axis == Direction.Axis.Z ? Direction.Axis.Y : Direction.Axis.Z;
+		Vec3 centre = Vec3.atCenterOf(face.clicked).add(Vec3.atLowerCornerOf(face.face.getUnitVec3i()).scale(0.5));
+		Vec3 eyes = mc.player.getEyePosition();
+		List<Vec3> out = new ArrayList<>();
+		out.add(centre);
+		// The point nearest your eyes, a little in from the edges.
+		out.add(along(along(centre, u, Math.clamp(eyes.get(u) - centre.get(u), -0.45, 0.45)), v, Math.clamp(eyes.get(v) - centre.get(v), -0.45, 0.45)));
+		if (spread) {
+			for (double du : new double[]{-0.3, 0, 0.3}) {
+				for (double dv : new double[]{-0.3, 0, 0.3}) if (du != 0 || dv != 0) out.add(along(along(centre, u, du), v, dv));
+			}
+		}
+		return out;
+	}
+
+	private boolean wholeScaffolding(BlockPos pos) {
+		return wholeScaffolding && mc.level.getBlockState(pos).is(Blocks.SCAFFOLDING);
+	}
+
+	private static Vec3 along(Vec3 p, Direction.Axis axis, double by) {
+		return switch (axis) {
+			case X -> p.add(by, 0, 0);
+			case Y -> p.add(0, by, 0);
+			case Z -> p.add(0, 0, by);
+		};
+	}
+
 	/** Whether looking along {@code yaw}/{@code pitch} from the eyes lands on {@code hit}'s face. */
 	private static boolean looksAt(float yaw, float pitch, BlockHitResult hit) {
 		BlockHitResult ray = Reach.rayHit(yaw, pitch, hit.getBlockPos(), 8);
@@ -266,7 +366,7 @@ final class ClickSolver {
 	/** Whether looking along {@code yaw}/{@code pitch} from {@code from} lands on {@code hit}'s face of its block's outline. */
 	private boolean looksAt(Vec3 from, float yaw, float pitch, BlockHitResult hit) {
 		BlockPos pos = hit.getBlockPos();
-		var shape = mc.level.getBlockState(pos).getShape(mc.level, pos);
+		var shape = wholeScaffolding(pos) ? Shapes.block() : mc.level.getBlockState(pos).getShape(mc.level, pos);
 		if (shape.isEmpty()) return looksAt(yaw, pitch, hit);
 		BlockHitResult ray = shape.clip(from, from.add(Vec3.directionFromRotation(pitch, yaw).scale(8)), pos);
 		return ray != null && ray.getDirection() == hit.getDirection();
@@ -304,7 +404,9 @@ final class ClickSolver {
 		BlockPlaceContext updated = item.updatePlacementContext(ctx);
 		// Some items move the placement elsewhere (scaffolding along a column, signs onto a hanging sign).
 		if (updated == null || !updated.getClickedPos().equals(pos)) return null;
-		return ((BlockItemAccessor) item).myriad$placementState(updated);
+		BlockState placed = ((BlockItemAccessor) item).myriad$placementState(updated);
+		// Placed even where it can't stay by some items (scaffolding carried on 7 from support), it would fall straight off.
+		return placed == null || placed.canSurvive(mc.level, pos) ? placed : null;
 	}
 
 	/** What {@code simulation} gives with the sneak key down on the client alone, for working out clicks made sneaking. */

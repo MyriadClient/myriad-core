@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -161,15 +162,16 @@ class JobsHarnessTest {
 			Job<Void> job = Myriad.jobs().start("builder", Steps.build(Blueprint.of(blocks), Building.Options.forServer()));
 			// Room to spare: solving clicks stops at a millisecond of real time a tick, so a cold JVM or a GC pause can
 			// put a placement off a tick or two.
-			for (int t = 0; t < 20; t++) {
+			List<ServerboundContainerClickPacket> swaps = List.of();
+			for (int t = 0; t < 20 && job.state().isActive(); t++) {
 				h.tick();
 				// The selected slot is never used, and every slot shows what it held, wherever the blocks are.
 				assertTrue(h.player.getInventory().getItem(0).is(Items.DIAMOND_SWORD), "slot 0 holds " + h.player.getInventory().getItem(0) + " at tick " + t);
 				for (int i = 0; i < 36; i++) assertEquals(start[i], item(Myriad.inventory().shown(i)), "slot " + i + " shows " + Myriad.inventory().shown(i) + " at tick " + t);
+				// Each block one click in; nothing goes back until the build is over.
+				if (job.state().isActive()) swaps = h.sent(ServerboundContainerClickPacket.class).stream().filter(c -> c.containerInput() == ContainerInput.SWAP).toList();
 			}
 			assertEquals(2, h.sent(ServerboundUseItemOnPacket.class).size(), "placements");
-			// Each block one click in; nothing goes back until the build is over.
-			var swaps = h.sent(ServerboundContainerClickPacket.class).stream().filter(c -> c.containerInput() == ContainerInput.SWAP).toList();
 			assertEquals(2, swaps.size(), swaps.size() + " swaps while building");
 			for (var c : swaps) assertTrue(c.buttonNum() != 0, "a swap with the selected slot");
 			job.cancel();

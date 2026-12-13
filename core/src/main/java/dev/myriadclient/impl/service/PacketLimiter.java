@@ -26,9 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * clicks and 10 placements at once); Paper limits those apart, and whoever places them keeps to that. Interactions
  * follow Paper's spam limiter ({@code spam-limiter.incoming-packet-threshold}, 300 ms by default): it keeps 9 use and
  * place packets in a window starting at a packet, and silently drops the rest. Here it's the same 9 in any 300 ms
- * plus {@value #INTERACT_MARGIN_MS} ms for the packets bunching up on their way (any 9 the server sees inside 300 ms
- * then left at least that far apart; with 40 ms, 2b2t refused about one placement in 70 at the window's edge), about
- * 24 a second, and a burst of 9 (a surround) still goes at once. Every packet, of any kind, also counts towards
+ * plus {@value #INTERACT_MARGIN_MS} ms for the packets bunching up on their way. Measured on 2b2t (2026-12-11, timed
+ * bursts of 9, as 1.20.5 and as 26.3): a 10th use 300 ms after 9 was mostly dropped, one 314 ms or more after them
+ * never, so arrival times there vary by only a few ms. Builds act at the start of a tick, so 345 ms lets a burst of 9
+ * go every 7 ticks: about 25.7 a second, and a burst of 9 (a surround) still goes at once. An action held for the next
+ * tick ({@link #heldWentOut}) counts from when it goes, not from when it was held. Every packet, of any kind, also counts towards
  * Paper's limit on all of them ({@code packet-limiter.all-packets}, by default 500 a second over 7 seconds, a kick past
  * it; a 2b2t client keeps under 1249 in 4 seconds): breaks and placements wait while the last {@value #ALL_WINDOW_MS}
  * ms hold {@value #ALL_LIMIT}, each counted as {@value #ACTION_COST} for the swing and the anti-cheat's ping answer it
@@ -39,7 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class PacketLimiter implements PacketLimits {
 	private static final int WINDOW_MS = 500;
 	/** Paper's spam limiter window, and the margin added to it for packets that bunch up on their way. */
-	private static final int PAPER_WINDOW_MS = 300, INTERACT_MARGIN_MS = 80;
+	private static final int PAPER_WINDOW_MS = 300, INTERACT_MARGIN_MS = 45;
 	/** Inventory clicks never go past this many in the window, urgent or not: the next one gets you dropped on 2b2t. */
 	private static final int INVENTORY_CEILING = 79;
 	/** The last few clicks of the window, kept for urgent ones (a totem after a pop mid-sort). */
@@ -89,6 +91,22 @@ public final class PacketLimiter implements PacketLimits {
 		all.record();
 		Kind kind = kindOf(packet);
 		if (kind != null) record(kind);
+	}
+
+	/**
+	 * Actions held for the next tick ({@code ActionTiming}) have just gone out: they were counted when they were held, so
+	 * the budget saw them that tick, and now count from this moment. Counted from when they were held, a placement made
+	 * after one tick's movement packet looked up to a tick older than it was, and the 10th could reach the server
+	 * inside Paper's 300 ms. Everything counted since they were held is held too (every action after the movement
+	 * packet is), so they're the newest of their kinds.
+	 */
+	public void heldWentOut(Iterable<Packet<?>> packets) {
+		Map<Kind, Integer> counts = new EnumMap<>(Kind.class);
+		for (Packet<?> p : packets) {
+			Kind kind = kindOf(p);
+			if (kind != null) counts.merge(kind, 1, Integer::sum);
+		}
+		counts.forEach((kind, n) -> sent.get(kind).restampNewest(n));
 	}
 
 	/** Takes back the last {@code kind} counted: a click whose packet went out as a pick instead (see PickSwap). */

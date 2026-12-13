@@ -65,6 +65,8 @@ final class BuildRun implements Build {
 	private static final long SOLVE_BUDGET_NANOS = 1_000_000;
 	/** Ticks between checks of the whole blueprint (finite builds), made only when nothing in reach is left to do. */
 	private static final int SCAN_INTERVAL = 100;
+	/** How far along a run of scaffolding a click on it carries the next one (vanilla's {@code ScaffoldingBlockItem}). */
+	private static final int SCAFFOLDING_RUN = 7;
 	/** Ticks a position no click from here places stays unsearched, unless you move or a neighbour changes. */
 	private static final int HOLD_TICKS = 20;
 	/** Times a block this build placed and found wrong is broken and placed again before it's left as it is. */
@@ -111,6 +113,11 @@ final class BuildRun implements Build {
 	private int pausedUntil;
 	/** Held ({@link #hold}): nothing asked of the services, the last steps kept. */
 	private boolean held;
+	/**
+	 * Scaffolding was found to place: a click on a run of it carries the next one on past reach (see
+	 * {@link #scaffoldingInReach}), so the plan looks that much further out from then on.
+	 */
+	private boolean scaffolding;
 	/** This build's breaks not answered yet. */
 	private int breaking;
 	private int tick, lastScan = -SCAN_INTERVAL;
@@ -240,14 +247,16 @@ final class BuildRun implements Build {
 		// radius only what those eyes reach counts: the rest would only pile up as out of reach, the commonest reason a
 		// stuck build reports, and hide the one it should (no item, say).
 		double inner = (reach + 1) * (reach + 1);
-		blueprint.near(eyes, reach + 2, (pos, target) -> {
-			if (eyes.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > inner && !Reach.canReachFromAnyEyes(pos, reach)) return;
+		blueprint.near(eyes, reach + 2 + (scaffolding ? SCAFFOLDING_RUN : 0), (pos, target) -> {
+			// Past that, scaffolding only where a run of it to click is in reach.
+			boolean far = eyes.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > inner && !Reach.canReachFromAnyEyes(pos, reach);
+			if (far && !(target instanceof Target.Exact exact && exact.state().is(Blocks.SCAFFOLDING))) return;
 			BlockState current = blockAt(pos);
 			// The same state object: done, and by far the commonest case once something's built.
 			if (current == null || target instanceof Target.Exact exact && current == exact.state()) return;
 			kind = NOTHING;
 			Status s = target instanceof Target.Exact exact ? evaluate(pos, current, exact.state(), o) : evaluate(pos, current, target, o);
-			if (s == Status.DONE) return;
+			if (s == Status.DONE || far && s == Status.OUT_OF_RANGE) return;
 			// Something to do here, unless a placement or break of it is still waiting for the server (asked only now:
 			// most positions in reach have nothing to do, and these go through the services' routers).
 			if (kind != NOTHING && pending(pos)) {
@@ -458,7 +467,35 @@ final class BuildRun implements Build {
 		if (!BlockRules.placeable(want) && !(o.useTools() && BlockRules.placedAs(want) instanceof BlockState base && BlockRules.placeable(base)))
 			return Status.UNSUPPORTED;
 		if (BlockRules.falls(mc.level, pos, want)) return Status.NO_SUPPORT;
+		if (want.is(Blocks.SCAFFOLDING)) {
+			scaffolding = true;
+			if (!Reach.canReachFromAnyEyes(pos, o.placing().range()) && scaffoldingInReach(pos, o.placing().range())) {
+				kind = PLACE;
+				return Status.PLACE;
+			}
+		}
 		return reachable(pos, o, PLACE);
+	}
+
+	/**
+	 * Whether scaffolding that a click carries on to {@code pos} is in reach: one in a run of it leading here, or in the
+	 * column below (the server measures reach to the block clicked; the placement service works out the click).
+	 */
+	private boolean scaffoldingInReach(BlockPos pos, double range) {
+		BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+		for (Direction d : Direction.Plane.HORIZONTAL) {
+			at.set(pos);
+			for (int i = 0; i < SCAFFOLDING_RUN; i++) {
+				if (!mc.level.getBlockState(at.move(d)).is(Blocks.SCAFFOLDING)) break;
+				if (Reach.canReachFromAnyEyes(at, range)) return true;
+			}
+		}
+		at.set(pos);
+		for (int i = 0, most = (int) Math.ceil(range) + 2; i < most; i++) {
+			if (!mc.level.getBlockState(at.move(Direction.DOWN)).is(Blocks.SCAFFOLDING)) break;
+			if (Reach.canReachFromAnyEyes(at, range)) return true;
+		}
+		return false;
 	}
 
 	/**
@@ -554,7 +591,7 @@ final class BuildRun implements Build {
 			}
 			if (stack == null) return Status.NO_ITEM;
 			early = manager.placement().solveWith(at, want, stack, o.placing());
-			if (!early.found()) return hold(at.immutable(), status(early.check()));
+			if (!early.found()) return early.check() == Placement.Check.PENDING ? Status.WAITING : hold(at.immutable(), status(early.check()));
 		}
 		int slot = item != null ? materials.slotFor(item) : materials.slotFor(target);
 		if (slot == -2) return Status.NO_ITEM;
@@ -570,7 +607,7 @@ final class BuildRun implements Build {
 			return Status.WAITING;
 		}
 		Placement.Solution solution = early != null ? early : Myriad.placement().solve(pos, want, slot, o.placing());
-		if (!solution.found()) return hold(pos, status(solution.check()));
+		if (!solution.found()) return solution.check() == Placement.Check.PENDING ? Status.WAITING : hold(pos, status(solution.check()));
 		Placement.Click click = solution.click();
 		Placement.Attempt a = Myriad.placement().place(this, click, slot, o.placing());
 		if (!a.sent()) return status(a.check());

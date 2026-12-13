@@ -3,6 +3,7 @@ package dev.myriadclient.impl.network;
 import dev.myriadclient.api.event.Subscribe;
 import dev.myriadclient.api.event.events.TickEvent;
 import dev.myriadclient.api.event.events.WorldEvent;
+import dev.myriadclient.impl.MyriadImpl;
 import io.netty.channel.ChannelFutureListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -20,7 +21,9 @@ import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 
 /**
  * Keeps actions in the part of the tick where vanilla sends them: before the movement packet. Vanilla clicks, breaks,
@@ -122,11 +125,18 @@ public final class ActionTiming {
 			held.clear();
 		}
 		FLUSHING.set(true);
+		List<Packet<?>> went = new ArrayList<>(out.size());
 		try {
-			for (Held h : out) if (h.connection.isConnected()) h.connection.send(h.packet, h.callbacks, h.flush);
+			for (Held h : out) {
+				if (!h.connection.isConnected()) continue;
+				h.connection.send(h.packet, h.callbacks, h.flush);
+				went.add(h.packet);
+			}
 		} finally {
 			FLUSHING.set(false);
 		}
+		// Counted when held: they count from now, when they really went (Paper times them by when they arrive).
+		if (!went.isEmpty() && MyriadImpl.get() != null) MyriadImpl.get().packetLimiter().heldWentOut(went);
 	}
 
 	/** A new connection starts clean. */
